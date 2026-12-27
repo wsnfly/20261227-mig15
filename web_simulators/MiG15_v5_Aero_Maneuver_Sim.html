@@ -1,0 +1,1397 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MiG-15bis 1:10 交互式 3D 气动与机动仿真</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    input[type="range"] {
+      height: 6px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    canvas {
+      display: block;
+      touch-action: none;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased p-0 m-0">
+  <div class="max-w-7xl mx-auto px-3 sm:px-5 py-4 space-y-4 min-w-0">
+
+    <!-- Header & Config Switcher -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <h1 class="text-base sm:text-lg font-bold tracking-tight">MiG-15bis 1:10 交互式 3D 气动与机动仿真</h1>
+          <span id="badgeConfig" class="text-xs font-semibold px-2.5 py-0.5 rounded-full border">当前 v5 基准</span>
+        </div>
+        <p class="text-xs text-[var(--muted-foreground)] mt-1">
+          基于精确 v5 几何（翼展 1008 mm · 面积 0.201 m² · 35° 后掠 · 70 mm 6S 涵道 · AUW 1.50 kg）的 3D 涡格法 + 低雷诺数粘性仿真
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 shrink-0">
+        <div class="inline-flex rounded-lg border border-[var(--border)] p-0.5 bg-[var(--background)]">
+          <button id="btnBase" class="px-3 py-1.5 text-xs font-semibold rounded-md transition-colors">v5 基准模型</button>
+          <button id="btnOpt" class="px-3 py-1.5 text-xs font-semibold rounded-md transition-colors">v6 气动优化</button>
+        </div>
+        <button id="btnAutoTrim" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition-opacity">
+          自动配平升降舵
+        </button>
+      </div>
+    </header>
+
+    <!-- Maneuver Preset Strip -->
+    <div class="flex items-center gap-2 overflow-x-auto whitespace-nowrap pb-1">
+      <span class="text-xs font-medium text-[var(--muted-foreground)] shrink-0">机动工况预设：</span>
+      <button data-preset="cruise" class="preset-btn px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)] transition-colors">巡航平飞 26 m/s</button>
+      <button data-preset="approach" class="preset-btn px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)] transition-colors">低速襟翼进近 14 m/s</button>
+      <button data-preset="stall" class="preset-btn px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)] transition-colors">大攻角失速诊断 α=13°</button>
+      <button data-preset="sprint" class="preset-btn px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)] transition-colors">满推极速冲刺 42 m/s</button>
+      <button data-preset="turn" class="preset-btn px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)] transition-colors">高G盘旋横滚机动</button>
+    </div>
+
+    <!-- Top Live KPI Strip -->
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3">
+        <div class="text-xs text-[var(--muted-foreground)]">升力 / 升阻比</div>
+        <div class="mt-1 flex items-baseline gap-1.5">
+          <span id="kpiCL" class="text-base font-bold font-mono tabular-nums">0.44</span>
+          <span id="kpiLD" class="text-xs font-mono tabular-nums text-[var(--muted-foreground)]">L/D 8.6</span>
+        </div>
+      </div>
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3">
+        <div class="text-xs text-[var(--muted-foreground)]">当前中性点 NP / AC</div>
+        <div class="mt-1 flex items-baseline gap-1.5">
+          <span id="kpiNP" class="text-base font-bold font-mono tabular-nums">484.8</span>
+          <span id="kpiAC" class="text-xs font-mono tabular-nums text-[var(--muted-foreground)]">AC 452.8</span>
+        </div>
+      </div>
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3">
+        <div class="text-xs text-[var(--muted-foreground)]">静裕度 SM (重心)</div>
+        <div class="mt-1 flex items-baseline gap-1.5">
+          <span id="kpiSM" class="text-base font-bold font-mono tabular-nums">47.9%</span>
+          <span id="kpiSMTag" class="text-xs font-semibold">过头重</span>
+        </div>
+      </div>
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3">
+        <div class="text-xs text-[var(--muted-foreground)]">俯仰力矩 Cm / 配平</div>
+        <div class="mt-1 flex items-baseline gap-1.5">
+          <span id="kpiCm" class="text-base font-bold font-mono tabular-nums">-0.21</span>
+          <span id="kpiDeReq" class="text-xs font-mono tabular-nums text-[var(--muted-foreground)]">需 -10.2°</span>
+        </div>
+      </div>
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3">
+        <div class="text-xs text-[var(--muted-foreground)]">机动过载 / 滚转率</div>
+        <div class="mt-1 flex items-baseline gap-1.5">
+          <span id="kpiG" class="text-base font-bold font-mono tabular-nums">1.0 G</span>
+          <span id="kpiRoll" class="text-xs font-mono tabular-nums text-[var(--muted-foreground)]">0°/s</span>
+        </div>
+      </div>
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3">
+        <div class="text-xs text-[var(--muted-foreground)]">翼尖失速状态</div>
+        <div class="mt-1 flex items-baseline gap-1.5">
+          <span id="kpiStall" class="text-base font-bold">安全</span>
+          <span id="kpiStallPos" class="text-xs font-mono tabular-nums text-[var(--muted-foreground)]">峰 83%</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Split: Left 3D Interactive Viewport + Right Control Panel -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+      <!-- 3D Interactive Wind-Tunnel Canvas -->
+      <section class="lg:col-span-8 bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden flex flex-col min-w-0">
+        <div class="px-3.5 py-2.5 border-b border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-xs font-bold">3D 实时风洞与气动云图（鼠标/手指拖拽 360° 旋转）</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5 text-xs">
+            <button data-cam="iso" class="cam-btn px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)]">3/4 视角</button>
+            <button data-cam="top" class="cam-btn px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)]">俯视云图</button>
+            <button data-cam="side" class="cam-btn px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)]">侧视 CG/NP</button>
+            <button data-cam="front" class="cam-btn px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)]">迎头涡流</button>
+            <label class="inline-flex items-center gap-1 ml-1 cursor-pointer select-none text-[var(--muted-foreground)]">
+              <input id="chkFlow" type="checkbox" checked class="accent-[var(--primary)]" />流线
+            </label>
+            <label class="inline-flex items-center gap-1 cursor-pointer select-none text-[var(--muted-foreground)]">
+              <input id="chkMarkers" type="checkbox" checked class="accent-[var(--primary)]" />CG/AC/NP
+            </label>
+          </div>
+        </div>
+
+        <div class="relative w-full" style="height: 410px;">
+          <canvas id="canvas3d" class="w-full h-full"></canvas>
+          <!-- Floating Legend for Pressure/Stall Heatmap -->
+          <div class="pointer-events-none absolute left-3 bottom-3 bg-[var(--card)]/90 border border-[var(--border)] rounded-lg px-2.5 py-2 text-xs space-y-1.5">
+            <div class="font-semibold">机翼表面载荷 / 失速云图 (Cl / Cl_max)</div>
+            <div class="flex items-center gap-2">
+              <span class="font-mono text-[var(--muted-foreground)]">低</span>
+              <div class="w-28 h-2.5 rounded" style="background: linear-gradient(90deg, #2563eb 0%, #06b6d4 30%, #10b981 58%, #f59e0b 80%, #ef4444 100%);"></div>
+              <span class="font-mono text-[var(--error)] font-semibold">失速 ≥1.0</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-3 text-[var(--muted-foreground)]">
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:#f59e0b"></span>CG 重心</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rotate-45 inline-block" style="background:#06b6d4"></span>AC 机翼气动中心</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rotate-45 inline-block" style="background:#10b981"></span>NP 全机中性点</span>
+            </div>
+          </div>
+          <!-- Live Stall / Saturation Banner -->
+          <div id="alertBanner" class="hidden pointer-events-none absolute right-3 top-3 max-w-xs rounded-lg px-3 py-2 text-xs font-semibold border shadow-sm"></div>
+        </div>
+      </section>
+
+      <!-- Interactive Flight & Control Sliders -->
+      <aside class="lg:col-span-4 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3.5 flex flex-col justify-between min-w-0">
+        <div class="space-y-3">
+          <div class="flex items-center justify-between border-b border-[var(--card-border)] pb-2">
+            <h2 class="text-sm font-bold">实时飞行与舵面操纵台</h2>
+            <span id="reReadout" class="text-xs font-mono text-[var(--muted-foreground)]">Re 367k</span>
+          </div>
+
+          <!-- Airspeed V -->
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs">
+              <label for="slV" class="text-[var(--muted-foreground)]">飞行速度 V</label>
+              <span id="valV" class="font-mono font-semibold tabular-nums">26.0 m/s (94 km/h)</span>
+            </div>
+            <input id="slV" type="range" min="12" max="60" step="0.5" value="26" class="w-full accent-[var(--primary)]" />
+          </div>
+
+          <!-- Alpha -->
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs">
+              <label for="slAlpha" class="text-[var(--muted-foreground)]">迎角 α（俯仰攻角）</label>
+              <span id="valAlpha" class="font-mono font-semibold tabular-nums">4.0°</span>
+            </div>
+            <input id="slAlpha" type="range" min="-4" max="18" step="0.5" value="4" class="w-full accent-[var(--primary)]" />
+          </div>
+
+          <!-- CG position -->
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs">
+              <label for="slCG" class="text-[var(--muted-foreground)]">重心位置 CG（距机头）</label>
+              <span id="valCG" class="font-mono font-semibold tabular-nums">385 mm</span>
+            </div>
+            <input id="slCG" type="range" min="370" max="495" step="1" value="385" class="w-full accent-[var(--warning)]" />
+            <div class="flex justify-between text-xs text-[var(--muted-foreground)]">
+              <span>385 (v5 原设)</span>
+              <span class="font-semibold text-[var(--success)]">461 (黄金 11.5%SM)</span>
+              <span>485 (NP)</span>
+            </div>
+          </div>
+
+          <!-- Elevator -->
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs">
+              <label for="slDe" class="text-[var(--muted-foreground)]">升降舵偏角 δe（负=上偏抬头）</label>
+              <span id="valDe" class="font-mono font-semibold tabular-nums">-10.2°</span>
+            </div>
+            <input id="slDe" type="range" min="-25" max="25" step="0.5" value="-10" class="w-full accent-[var(--primary)]" />
+          </div>
+
+          <!-- Flaps -->
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs">
+              <label for="slDf" class="text-[var(--muted-foreground)]">襟翼下偏角 δf（增升降速）</label>
+              <span id="valDf" class="font-mono font-semibold tabular-nums">0°</span>
+            </div>
+            <input id="slDf" type="range" min="0" max="35" step="1" value="0" class="w-full accent-[var(--primary)]" />
+          </div>
+
+          <!-- Aileron -->
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs">
+              <label for="slDa" class="text-[var(--muted-foreground)]">副翼操纵输入 δa（横滚）</label>
+              <span id="valDa" class="font-mono font-semibold tabular-nums">0°</span>
+            </div>
+            <input id="slDa" type="range" min="-20" max="20" step="1" value="0" class="w-full accent-[var(--primary)]" />
+          </div>
+        </div>
+
+        <!-- Live Thrust / Drag / Diagnostic Box -->
+        <div class="pt-3 border-t border-[var(--card-border)] space-y-2 text-xs">
+          <div class="flex justify-between">
+            <span class="text-[var(--muted-foreground)]">70mm 6S 涵道满推力 / 当前阻力</span>
+            <span id="valTD" class="font-mono font-semibold tabular-nums">12.9 N / 3.8 N</span>
+          </div>
+          <div class="w-full h-2 rounded-full bg-[var(--background)] overflow-hidden border border-[var(--border)]">
+            <div id="barTD" class="h-full rounded-full transition-all" style="width:30%; background: var(--success);"></div>
+          </div>
+          <p id="liveDiag" class="text-xs leading-relaxed text-[var(--muted-foreground)]">
+            当前诊断信息将根据工况实时更新。
+          </p>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Bottom Analytics Tabs (Exact 3D VLM Solved Curves + Optimization Checklist) -->
+    <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden min-w-0">
+      <div class="px-3 pt-2.5 border-b border-[var(--card-border)] flex items-center gap-1.5 overflow-x-auto whitespace-nowrap">
+        <button data-tab="polars" class="tab-btn px-3 py-2 text-xs font-semibold border-b-2 transition-colors">气动极曲线 (CL / L/D / Cm)</button>
+        <button data-tab="speed" class="tab-btn px-3 py-2 text-xs font-semibold border-b-2 transition-colors">速度与气动中心 (AC/NP &amp; 过载)</button>
+        <button data-tab="span" class="tab-btn px-3 py-2 text-xs font-semibold border-b-2 transition-colors">展向载荷与翼尖失速诊断</button>
+        <button data-tab="opt" class="tab-btn px-3 py-2 text-xs font-semibold border-b-2 transition-colors">阻力拆分与 5 项优化清单</button>
+      </div>
+
+      <!-- Tab 1: Polars -->
+      <div id="tab-polars" class="tab-panel p-4 grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="space-y-1.5 min-w-0">
+          <div class="text-xs font-semibold">升力曲线 CL - α（含当前红点）</div>
+          <div class="w-full" style="height:220px;"><canvas id="chCL" class="w-full h-full"></canvas></div>
+        </div>
+        <div class="space-y-1.5 min-w-0">
+          <div class="text-xs font-semibold">升阻比 L/D - α（v5 vs v6）</div>
+          <div class="w-full" style="height:220px;"><canvas id="chLD" class="w-full h-full"></canvas></div>
+        </div>
+        <div class="space-y-1.5 min-w-0">
+          <div class="text-xs font-semibold">俯仰力矩 Cm - α（重心静稳定性）</div>
+          <div class="w-full" style="height:220px;"><canvas id="chCm" class="w-full h-full"></canvas></div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Speed / AC / NP / Maneuver -->
+      <div id="tab-speed" class="tab-panel hidden p-4 grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="space-y-1.5 min-w-0">
+          <div class="text-xs font-semibold">不同速度下 AC / NP 与重心位置 (mm)</div>
+          <div class="w-full" style="height:220px;"><canvas id="chNP" class="w-full h-full"></canvas></div>
+        </div>
+        <div class="space-y-1.5 min-w-0">
+          <div class="text-xs font-semibold">平飞配平升降舵偏角 δe vs 速度</div>
+          <div class="w-full" style="height:220px;"><canvas id="chTrim" class="w-full h-full"></canvas></div>
+        </div>
+        <div class="space-y-1.5 min-w-0">
+          <div class="text-xs font-semibold">机动过载包线 (瞬时/持续 G vs 速度)</div>
+          <div class="w-full" style="height:220px;"><canvas id="chG" class="w-full h-full"></canvas></div>
+        </div>
+      </div>
+
+      <!-- Tab 3: Spanwise Lift & Tip-Stall -->
+      <div id="tab-span" class="tab-panel hidden p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="space-y-1.5 min-w-0">
+          <div class="text-xs font-semibold">实时展向失速裕度 Cl(y) / Cl_max(y)（判断先失速位置）</div>
+          <div class="w-full" style="height:235px;"><canvas id="chStall" class="w-full h-full"></canvas></div>
+        </div>
+        <div class="space-y-1.5 min-w-0">
+          <div class="text-xs font-semibold">展向升力载荷分布 c·Cl(y)/MAC vs 理想椭圆分布</div>
+          <div class="w-full" style="height:235px;"><canvas id="chSpanLoad" class="w-full h-full"></canvas></div>
+        </div>
+      </div>
+
+      <!-- Tab 4: Drag Breakdown & 5-Point Optimization List -->
+      <div id="tab-opt" class="tab-panel hidden p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div class="lg:col-span-5 space-y-2 min-w-0">
+          <div class="text-xs font-semibold">部件零升阻力 CD0 拆分（26 m/s，单位 10⁻⁴）</div>
+          <div class="w-full" style="height:250px;"><canvas id="chDrag" class="w-full h-full"></canvas></div>
+        </div>
+        <div class="lg:col-span-7 space-y-2.5 min-w-0">
+          <div class="text-xs font-semibold">MiG-15bis v5 气动诊断：最值得优先优化的 5 个部位</div>
+          <div class="space-y-2 text-xs">
+            <div class="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--background)]">
+              <div class="font-bold text-[var(--error)]">P0 优先：重心 CG 从 385 mm 后移至 455–465 mm（推荐 461 mm）</div>
+              <p class="text-[var(--muted-foreground)] mt-0.5">35° 后掠主翼 MAC 前缘在 401.1 mm，全机中性点 NP = 484.8 mm。原 385 mm 静裕度高达 47.9%（严重过头重），14 m/s 进近升降舵 -25° 饱和！后移至 461 mm（SM=11.6%）后，巡航配平舵角从 -10.2° 降至 +0.11°，平飞升阻比暴涨 +30%。</p>
+            </div>
+            <div class="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--background)]">
+              <div class="font-bold text-[var(--warning)]">P1 必改：主翼负扭转由 -1.5° 增至 -4.2° + 翼尖厚度保持 12%</div>
+              <p class="text-[var(--muted-foreground)] mt-0.5">治愈后掠翼在 83% 副翼外段先失速掉翼尖与上仰（Pitch-Up）顽疾；首发失速点内移至 53.5% 翼中段，失速边缘副翼仍保有滚转控制力。</p>
+            </div>
+            <div class="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--background)]">
+              <div class="font-bold text-[var(--primary)]">P2 精调：高置平尾安装角调至 -0.35°（可选展长 316 → 345 mm）</div>
+              <p class="text-[var(--muted-foreground)] mt-0.5">消除巡航配平阻力；当前尾容积 VH = 0.282 略偏紧凑，略扩平尾可增强大攻角拉平时的俯仰阻尼并远离 T 尾深失速。</p>
+            </div>
+            <div class="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--background)]">
+              <div class="font-bold text-[var(--success)]">P3 减阻：翼身圆角 + 合页密封膜 + 舵角/进气唇口整流</div>
+              <p class="text-[var(--muted-foreground)] mt-0.5">总零升阻力 CD0 降低 12%（0.0372 → 0.0329），最大升阻比 9.65 → 10.49，平飞极速 42.4 → 44.2 m/s，持续盘旋过载 7.24 G → 7.89 G。</p>
+            </div>
+            <div class="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--background)]">
+              <div class="font-bold">P4 遥控器设置（免改模立效）</div>
+              <p class="text-[var(--muted-foreground)] mt-0.5">15° 副翼 26 m/s 滚转率达 353°/s，建议 35% Expo + 25% 副翼差动抵消逆偏航；放下 25° 襟翼同步混控约 3–4° 下偏升降舵抑制抬头。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. Exact Solved 3D VLM + Low-Re Viscous Aerodynamic Dataset (from aero_solver.py)
+    // =========================================================================
+    const AERO = {
+      ref: { S: 0.2012, b: 1.008, MAC: 0.2084, x_le_MAC: 401.1, x_qc_MAC: 453.2, W: 1.50 * 9.80665 },
+      speeds: [14, 18, 22, 26, 32, 40, 50, 60],
+      alphas: [-4, -2, 0, 2, 4, 6, 8, 10, 12, 14, 16, 18],
+      baseline: {
+        label: "当前 v5 基准",
+        defaultCG: 385,
+        washout: -1.5,
+        rootInc: 1.0,
+        htailInc: 0.0,
+        x_AC: [452.0, 452.3, 452.6, 452.8, 452.9, 453.0, 453.1, 453.2],
+        x_NP: [484.0, 484.4, 484.7, 484.8, 484.9, 485.0, 485.1, 485.1],
+        CLa:  [3.881, 3.924, 3.957, 3.983, 4.014, 4.047, 4.081, 4.113],
+        Cm_de: -0.78,
+        de_trim: [-25.0, -21.53, -14.31, -10.20, -6.67, -4.20, -2.62, -1.75],
+        drag_1g: [2.31, 2.72, 3.17, 3.83, 5.15, 7.38, 10.86, 15.07],
+        thrust:  [15.75, 14.85, 13.90, 12.89, 11.29, 8.97, 5.78, 2.26],
+        n_inst:  [1.68, 2.89, 4.46, 6.38, 9.92, 12.0, 12.0, 12.0],
+        n_sust:  [1.68, 2.89, 4.46, 6.37, 7.24, 4.66, 1.0, 1.0],
+        roll_15: [190.0, 244.3, 298.6, 352.8, 434.3, 542.8, 678.5, 814.2],
+        CL_v28: [-0.125, 0.016, 0.157, 0.297, 0.436, 0.575, 0.711, 0.846, 0.975, 1.076, 1.127, 1.137],
+        CD_v28: [0.0382, 0.0370, 0.0387, 0.0433, 0.0507, 0.0609, 0.0737, 0.0890, 0.1077, 0.1389, 0.1823, 0.2320],
+        LD_v28: [-3.27, 0.43, 4.05, 6.86, 8.61, 9.44, 9.65, 9.50, 9.05, 7.75, 6.18, 4.90],
+        Cm_v28: [0.061, -0.006, -0.074, -0.141, -0.208, -0.274, -0.339, -0.402, -0.461, -0.500, -0.507, -0.493],
+        cd0_bd: [105, 104, 52, 46, 48, 18],
+        cd0_tot: 0.0372,
+        y_frac: [0.042, 0.119, 0.201, 0.295, 0.384, 0.476, 0.535, 0.584, 0.665, 0.747, 0.829, 0.899, 0.945, 0.973, 0.992],
+        cl_a12: [0.788, 0.837, 0.878, 0.918, 0.949, 0.969, 0.973, 0.973, 0.966, 0.950, 0.903, 0.846, 0.733, 0.618, 0.581],
+        clm_a12:[1.155, 1.144, 1.129, 1.111, 1.126, 1.104, 1.088, 1.075, 1.052, 1.027, 0.965, 0.942, 0.925, 0.910, 0.850]
+      },
+      optimized: {
+        label: "v6 气动优化",
+        defaultCG: 461,
+        washout: -4.2,
+        rootInc: 2.0,
+        htailInc: -0.35,
+        x_AC: [452.0, 452.3, 452.6, 452.8, 452.9, 453.0, 453.1, 453.2],
+        x_NP: [484.1, 484.5, 484.8, 484.9, 485.1, 485.2, 485.3, 485.4],
+        CLa:  [3.891, 3.934, 3.967, 3.993, 4.024, 4.057, 4.091, 4.123],
+        Cm_de: -0.78,
+        de_trim: [-5.90, -2.59, -0.89, 0.11, 0.98, 1.59, 1.98, 2.20],
+        drag_1g: [1.60, 1.82, 2.30, 2.95, 4.19, 6.27, 9.45, 13.26],
+        thrust:  [15.75, 14.85, 13.90, 12.89, 11.29, 8.97, 5.78, 2.26],
+        n_inst:  [1.75, 3.01, 4.62, 6.61, 10.27, 12.0, 12.0, 12.0],
+        n_sust:  [1.75, 3.00, 4.62, 6.61, 7.89, 6.11, 1.0, 1.0],
+        roll_15: [189.7, 243.8, 298.0, 352.2, 433.5, 541.9, 677.3, 812.8],
+        CL_v28: [-0.139, 0.002, 0.143, 0.283, 0.423, 0.562, 0.699, 0.834, 0.967, 1.083, 1.161, 1.179],
+        CD_v28: [0.0346, 0.0330, 0.0342, 0.0383, 0.0451, 0.0545, 0.0666, 0.0811, 0.0978, 0.1213, 0.1604, 0.2087],
+        LD_v28: [-4.02, 0.06, 4.17, 7.40, 9.39, 10.30, 10.49, 10.29, 9.88, 8.93, 7.24, 5.65],
+        Cm_v28: [0.037, 0.021, 0.005, -0.012, -0.028, -0.044, -0.060, -0.075, -0.090, -0.102, -0.105, -0.097],
+        cd0_bd: [98, 101, 38, 26, 48, 18],
+        cd0_tot: 0.0329,
+        y_frac: [0.042, 0.119, 0.201, 0.295, 0.384, 0.476, 0.535, 0.584, 0.665, 0.747, 0.829, 0.899, 0.945, 0.973, 0.992],
+        cl_a12: [0.808, 0.857, 0.894, 0.927, 0.950, 0.964, 0.970, 0.971, 0.964, 0.943, 0.896, 0.813, 0.700, 0.582, 0.497],
+        clm_a12:[1.156, 1.147, 1.135, 1.119, 1.136, 1.116, 1.102, 1.145, 1.124, 1.100, 1.041, 1.019, 0.948, 0.935, 0.883]
+      }
+    };
+
+    const state = {
+      mode: "baseline",
+      V: 26.0,
+      alpha: 4.0,
+      cg: 385,
+      de: -10.2,
+      df: 0,
+      da: 0,
+      showFlow: true,
+      showMarkers: true,
+      activeTab: "polars",
+      camYaw: -0.62,
+      camPitch: 0.34,
+      camZoom: 1.05,
+      animT: 0
+    };
+
+    function lerpArr(xs, ys, x) {
+      if (x <= xs[0]) return ys[0];
+      if (x >= xs[xs.length - 1]) return ys[ys.length - 1];
+      for (let i = 0; i < xs.length - 1; i++) {
+        if (x >= xs[i] && x <= xs[i + 1]) {
+          const t = (x - xs[i]) / (xs[i + 1] - xs[i]);
+          return ys[i] + t * (ys[i + 1] - ys[i]);
+        }
+      }
+      return ys[ys.length - 1];
+    }
+
+    // Real-time continuous aero state evaluator calibrated directly to VLM dataset
+    function evalLiveAero(modeOverride) {
+      const cfg = AERO[modeOverride || state.mode];
+      const V = state.V, a = state.alpha, cg = state.cg, de = state.de, df = state.df, da = state.da;
+      const xNP = lerpArr(AERO.speeds, cfg.x_NP, V);
+      const xAC = lerpArr(AERO.speeds, cfg.x_AC, V);
+      const SM = (xNP - cg) / (AERO.ref.MAC * 1000) * 100.0;
+      const Re_k = (1.225 * V * AERO.ref.MAC / 1.81e-5) / 1000.0;
+
+      // Base CL/CD at alpha with low-Re scaling and flap boost
+      const reFactor = 0.955 + 0.045 * Math.min(1, Math.max(0, (V - 14) / 22));
+      const clBase = lerpArr(AERO.alphas, cfg.CL_v28, a) * reFactor;
+      const dCL_flap = 0.0132 * df * (1 - 0.32 * Math.max(0, (a - 9) / 9));
+      const dCL_ele = 0.0045 * de;
+      const CL = clBase + dCL_flap + dCL_ele;
+
+      const cdBase = lerpArr(AERO.alphas, cfg.CD_v28, a) * (1.03 - 0.04 * Math.min(1, (V - 14) / 36));
+      const dCD_flap = 0.00055 * Math.pow(Math.abs(df), 1.35);
+      const dCD_ele = 0.00018 * Math.pow(Math.abs(de), 1.4);
+      const CD = cdBase + dCD_flap + dCD_ele;
+      const LD = CL / Math.max(CD, 0.005);
+
+      // Pitching moment adjusted for live CG, elevator, and flap nose-down moment
+      const cmRef = lerpArr(AERO.alphas, cfg.Cm_v28, a);
+      const dCm_cg = CL * ((cg - cfg.defaultCG) / (AERO.ref.MAC * 1000));
+      const dCm_de = cfg.Cm_de * (de * Math.PI / 180);
+      const dCm_df = -0.0024 * df;
+      const Cm = cmRef + dCm_cg + dCm_de + dCm_df;
+
+      // Required trim elevator to zero Cm at current alpha & CG
+      const de_req = -(cmRef + dCm_cg + dCm_df) / (cfg.Cm_de * Math.PI / 180);
+
+      // Forces & Maneuver metrics
+      const q = 0.5 * 1.225 * V * V;
+      const liftN = q * AERO.ref.S * CL;
+      const dragN = q * AERO.ref.S * CD;
+      const thrustN = lerpArr(AERO.speeds, cfg.thrust, V);
+      const gLoad = liftN / AERO.ref.W;
+      const roll15 = lerpArr(AERO.speeds, cfg.roll_15, V);
+      const rollRate = roll15 * (da / 15.0);
+
+      // Spanwise strip Cl(y) and stall ratio scaled smoothly to current alpha, V, df, da
+      const scaleA = Math.max(-0.35, (a + 2.1) / 14.1);
+      const reStallMod = 0.94 + 0.08 * Math.min(1, Math.max(0, (V - 14) / 26));
+      const strips = cfg.y_frac.map((yf, idx) => {
+        const chordFrac = 1.0 - 0.496 * Math.min(yf / 0.96, 1.0);
+        const c_mm = 270 * chordFrac;
+        let cl_loc = cfg.cl_a12[idx] * scaleA;
+        if (yf >= 0.15 && yf <= 0.53) cl_loc += 0.017 * df;
+        if (yf >= 0.54 && yf <= 0.95) cl_loc += 0.014 * da; // right wing aileron delta
+        const cl_max = cfg.clm_a12[idx] * reStallMod + ((yf >= 0.15 && yf <= 0.53) ? 0.018 * df : 0);
+        const ratio = cl_loc / Math.max(cl_max, 0.35);
+        const c_cl = cl_loc * (c_mm / (AERO.ref.MAC * 1000));
+        return { yf, c_mm, cl: cl_loc, cl_max, ratio, c_cl };
+      });
+
+      let maxRatio = -9, peakYf = 0.5;
+      strips.forEach(s => { if (s.ratio > maxRatio) { maxRatio = s.ratio; peakYf = s.yf; } });
+
+      return { cfg, xNP, xAC, SM, Re_k, CL, CD, LD, Cm, de_req, liftN, dragN, thrustN, gLoad, rollRate, strips, maxRatio, peakYf };
+    }
+
+    // =========================================================================
+    // 2. Theme-Aware Palette Reader
+    // =========================================================================
+    function getThemeColors() {
+      const cs = getComputedStyle(document.documentElement);
+      const get = (v, fb) => (cs.getPropertyValue(v).trim() || fb);
+      const isLight = document.documentElement.classList.contains("light") ||
+                      (get("--background", "#0f172a").startsWith("#f") || get("--background", "").includes("255"));
+      return {
+        isLight,
+        bg: get("--background", isLight ? "#f8fafc" : "#0b1120"),
+        card: get("--card", isLight ? "#ffffff" : "#111827"),
+        fg: get("--foreground", isLight ? "#0f172a" : "#f1f5f9"),
+        muted: get("--muted-foreground", isLight ? "#64748b" : "#94a3b8"),
+        border: get("--border", isLight ? "#cbd5e1" : "#334155"),
+        primary: get("--primary", "#3b82f6"),
+        success: get("--success", "#10b981"),
+        warning: get("--warning", "#f59e0b"),
+        error: get("--error", "#ef4444"),
+        c1: get("--chart-1", "#ef4444"),
+        c2: get("--chart-2", "#10b981"),
+        c3: get("--chart-3", "#3b82f6"),
+        c4: get("--chart-4", "#f59e0b"),
+        c5: get("--chart-5", "#8b5cf6")
+      };
+    }
+
+    // Heat-map color for wing panel stall ratio r = Cl / Cl_max
+    function heatColor(r) {
+      const t = Math.max(0, Math.min(1.15, r)) / 1.05;
+      const stops = [
+        [0.00, [37, 99, 235]],
+        [0.32, [6, 182, 212]],
+        [0.58, [16, 185, 129]],
+        [0.80, [245, 158, 11]],
+        [0.95, [239, 68, 68]],
+        [1.10, [220, 38, 38]]
+      ];
+      for (let i = 0; i < stops.length - 1; i++) {
+        if (t <= stops[i + 1][0]) {
+          const u = (t - stops[i][0]) / (stops[i + 1][0] - stops[i][0]);
+          const a = stops[i][1], b = stops[i + 1][1];
+          return [
+            Math.round(a[0] + u * (b[0] - a[0])),
+            Math.round(a[1] + u * (b[1] - a[1])),
+            Math.round(a[2] + u * (b[2] - a[2]))
+          ];
+        }
+      }
+      return [220, 38, 38];
+    }
+
+    // =========================================================================
+    // 3. Real 3D MiG-15bis Parametric Mesh + Live Control Surfaces & Streamlines
+    // =========================================================================
+    const FUSE_STATIONS = [
+      [0, 38.5, 42.0, 0.0], [30, 50.0, 54.0, 0.5], [90, 59.5, 64.0, 1.2],
+      [180, 66.5, 71.5, 1.8], [300, 69.0, 74.0, 2.0], [430, 68.5, 73.0, 1.5],
+      [560, 63.5, 67.5, 0.2], [690, 54.0, 56.0, -1.4], [795, 43.5, 44.5, -2.4], [875, 35.5, 36.0, -3.0]
+    ];
+    const CANOPY_STATIONS = [
+      [152, 14, 62, 74], [200, 35, 62, 108], [280, 39, 62, 121],
+      [365, 33, 62, 108], [450, 19, 60.5, 84.5], [495, 9, 59, 72]
+    ];
+
+    function wingStation(yAbs) {
+      const frac = Math.min(yAbs / 485, 1.0);
+      const chord = yAbs <= 485 ? (270 - 134 * frac) : 136 * Math.sqrt(Math.max(0.22, 1 - 0.8 * Math.pow((yAbs - 485) / 19, 2)));
+      const xqc = 298 + Math.min(yAbs, 485) * Math.tan(35 * Math.PI / 180) + Math.max(0, yAbs - 485) * 0.38;
+      const xle = xqc - 0.25 * chord;
+      const zle = -4 + yAbs * Math.tan(-2 * Math.PI / 180);
+      return { xle, zle, chord };
+    }
+    function htailStation(yAbs) {
+      const frac = Math.min(yAbs / 148, 1.0);
+      const chord = yAbs <= 148 ? (124 - 60 * frac) : 64 * Math.sqrt(Math.max(0.25, 1 - 0.78 * Math.pow((yAbs - 148) / 10, 2)));
+      const xle = 780 + Math.min(yAbs, 148) * Math.tan(40 * Math.PI / 180) + Math.max(0, yAbs - 148) * 0.45;
+      return { xle, zle: 174, chord };
+    }
+    function vtailStation(z) {
+      const f = Math.max(0, Math.min(1, (z - 35) / 221));
+      return { xle: 595 + 307 * f, chord: 275 - 167 * f };
+    }
+
+    function buildAircraftPolys(aero) {
+      const polys = [];
+      const cx = 445, cz = 18; // center model cleanly around origin (mm)
+      const pt = (x, y, z) => [x - cx, y, z - cz];
+
+      // 1. Fuselage rings
+      const nSeg = 14;
+      for (let i = 0; i < FUSE_STATIONS.length - 1; i++) {
+        const s0 = FUSE_STATIONS[i], s1 = FUSE_STATIONS[i + 1];
+        for (let k = 0; k < nSeg; k++) {
+          const a0 = (2 * Math.PI * k) / nSeg;
+          const a1 = (2 * Math.PI * (k + 1)) / nSeg;
+          const p0 = pt(s0[0], s0[1] * Math.cos(a0), s0[3] + s0[2] * Math.sin(a0));
+          const p1 = pt(s1[0], s1[1] * Math.cos(a0), s1[3] + s1[2] * Math.sin(a0));
+          const p2 = pt(s1[0], s1[1] * Math.cos(a1), s1[3] + s1[2] * Math.sin(a1));
+          const p3 = pt(s0[0], s0[1] * Math.cos(a1), s0[3] + s0[2] * Math.sin(a1));
+          // Highlight removable top hatch slightly!
+          const isHatch = (s0[0] >= 120 && s1[0] <= 500 && Math.sin(0.5 * (a0 + a1)) > 0.68);
+          polys.push({ pts: [p0, p1, p2, p3], rgb: isHatch ? [203, 213, 225] : [182, 194, 210], kind: "fuse" });
+        }
+      }
+      // Nose intake dark ring
+      {
+        const s0 = FUSE_STATIONS[0], ring = [];
+        for (let k = 0; k < nSeg; k++) {
+          const a = (2 * Math.PI * k) / nSeg;
+          ring.push(pt(s0[0], 0.85 * s0[1] * Math.cos(a), s0[3] + 0.85 * s0[2] * Math.sin(a)));
+        }
+        polys.push({ pts: ring, rgb: [30, 41, 59], kind: "intake" });
+      }
+      // Canopy bubble dome
+      const nCan = 10;
+      for (let i = 0; i < CANOPY_STATIONS.length - 1; i++) {
+        const c0 = CANOPY_STATIONS[i], c1 = CANOPY_STATIONS[i + 1];
+        for (let k = 0; k < nCan; k++) {
+          const t0 = (Math.PI * k) / nCan, t1 = (Math.PI * (k + 1)) / nCan;
+          const p0 = pt(c0[0], c0[1] * Math.cos(t0), c0[2] + (c0[3] - c0[2]) * Math.sin(t0));
+          const p1 = pt(c1[0], c1[1] * Math.cos(t0), c1[2] + (c1[3] - c1[2]) * Math.sin(t0));
+          const p2 = pt(c1[0], c1[1] * Math.cos(t1), c1[2] + (c1[3] - c1[2]) * Math.sin(t1));
+          const p3 = pt(c0[0], c0[1] * Math.cos(t1), c0[2] + (c0[3] - c0[2]) * Math.sin(t1));
+          polys.push({ pts: [p0, p1, p2, p3], rgb: [30, 58, 95], kind: "canopy" });
+        }
+      }
+
+      // 2. Main Wings with live pressure/stall heat-map + animated Flaps & Ailerons!
+      const yKnots = [60, 110, 165, 215, 265, 274, 320, 355, 405, 450, 478, 504];
+      const xKnots = [0.0, 0.37, 0.74, 1.0];
+      const strips = aero.strips;
+      const getRatio = (yAbs, side) => {
+        const yf = yAbs / 504;
+        let best = strips[0];
+        for (const s of strips) if (Math.abs(s.yf - yf) < Math.abs(best.yf - yf)) best = s;
+        // Adjust left wing aileron opposite to right wing
+        let r = best.ratio;
+        if (side < 0 && yf >= 0.54 && yf <= 0.95) r -= (0.028 * state.da) / Math.max(best.cl_max, 0.5);
+        return r;
+      };
+
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < yKnots.length - 1; i++) {
+          const y0 = yKnots[i], y1 = yKnots[i + 1], ym = 0.5 * (y0 + y1);
+          const s0 = wingStation(y0), s1 = wingStation(y1);
+          const rSpan = getRatio(ym, side);
+          for (let j = 0; j < xKnots.length - 1; j++) {
+            const f0 = xKnots[j], f1 = xKnots[j + 1];
+            const isCtrl = (j === 2);
+            let deflDeg = 0;
+            if (isCtrl && ym >= 78 && ym <= 265) deflDeg = state.df;
+            else if (isCtrl && ym >= 274 && ym <= 478) deflDeg = side > 0 ? state.da : -state.da;
+            const dRad = deflDeg * Math.PI / 180;
+
+            const dz0 = isCtrl ? -Math.sin(dRad) * (f1 - f0) * s0.chord : 0;
+            const dz1 = isCtrl ? -Math.sin(dRad) * (f1 - f0) * s1.chord : 0;
+            const dx0 = isCtrl ? (Math.cos(dRad) - 1) * (f1 - f0) * s0.chord : 0;
+            const dx1 = isCtrl ? (Math.cos(dRad) - 1) * (f1 - f0) * s1.chord : 0;
+
+            const p0 = pt(s0.xle + f0 * s0.chord, side * y0, s0.zle);
+            const p1 = pt(s1.xle + f0 * s1.chord, side * y1, s1.zle);
+            const p2 = pt(s1.xle + f1 * s1.chord + dx1, side * y1, s1.zle + dz1);
+            const p3 = pt(s0.xle + f1 * s0.chord + dx0, side * y0, s0.zle + dz0);
+
+            // Leading-edge suction peaks stronger than trailing edge
+            const chordWeight = j === 0 ? 1.08 : (j === 1 ? 0.96 : 0.78);
+            const rgb = isCtrl && Math.abs(deflDeg) > 0.8
+              ? [59, 130, 246]
+              : heatColor(rSpan * chordWeight);
+            polys.push({ pts: side > 0 ? [p0, p1, p2, p3] : [p1, p0, p3, p2], rgb, kind: isCtrl ? "ctrl" : "wing" });
+          }
+        }
+        // Wing Fences (y = 215 & 355 mm)
+        for (const [yf, h] of [[215, 14], [355, 11.5]]) {
+          const sf = wingStation(yf);
+          const x0 = sf.xle + 0.04 * sf.chord, x1 = sf.xle + 0.70 * sf.chord;
+          const p0 = pt(x0, side * yf, sf.zle);
+          const p1 = pt(x1, side * yf, sf.zle);
+          const p2 = pt(x1, side * yf, sf.zle + h);
+          const p3 = pt(x0, side * yf, sf.zle + h * 0.65);
+          polys.push({ pts: [p0, p1, p2, p3], rgb: [100, 116, 139], kind: "fence" });
+        }
+      }
+
+      // 3. Vertical Tail + Rudder
+      const zKnots = [42, 95, 148, 198, 252, 270];
+      for (let i = 0; i < zKnots.length - 1; i++) {
+        const z0 = zKnots[i], z1 = zKnots[i + 1];
+        const v0 = vtailStation(z0), v1 = vtailStation(z1);
+        const p0 = pt(v0.xle, 0, z0), p1 = pt(v1.xle, 0, z1);
+        const p2 = pt(v1.xle + 0.74 * v1.chord, 0, z1), p3 = pt(v0.xle + 0.74 * v0.chord, 0, z0);
+        polys.push({ pts: [p0, p1, p2, p3], rgb: [176, 190, 208], kind: "vtail" });
+        // Rudder strip
+        const r0 = pt(v0.xle + 0.74 * v0.chord, 0, z0), r1 = pt(v1.xle + 0.74 * v1.chord, 0, z1);
+        const r2 = pt(v1.xle + v1.chord, 0, z1), r3 = pt(v0.xle + v0.chord, 0, z0);
+        polys.push({ pts: [r0, r1, r2, r3], rgb: [120, 148, 185], kind: "ctrl" });
+      }
+
+      // 4. High-Mounted Horizontal Tail + Live Animated Elevators!
+      const yhKnots = [8, 55, 105, 146, 158];
+      const deRad = state.de * Math.PI / 180;
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < yhKnots.length - 1; i++) {
+          const y0 = yhKnots[i], y1 = yhKnots[i + 1];
+          const h0 = htailStation(y0), h1 = htailStation(y1);
+          // Fixed stabilizer (0..0.65c)
+          const p0 = pt(h0.xle, side * y0, 174), p1 = pt(h1.xle, side * y1, 174);
+          const p2 = pt(h1.xle + 0.65 * h1.chord, side * y1, 174), p3 = pt(h0.xle + 0.65 * h0.chord, side * y0, 174);
+          polys.push({ pts: side > 0 ? [p0, p1, p2, p3] : [p1, p0, p3, p2], rgb: [165, 180, 200], kind: "htail" });
+          // Movable Elevator (0.65..1.0c)
+          const c0e = 0.35 * h0.chord, c1e = 0.35 * h1.chord;
+          const e0 = pt(h0.xle + 0.65 * h0.chord, side * y0, 174);
+          const e1 = pt(h1.xle + 0.65 * h1.chord, side * y1, 174);
+          const e2 = pt(h1.xle + 0.65 * h1.chord + c1e * Math.cos(deRad), side * y1, 174 - c1e * Math.sin(deRad));
+          const e3 = pt(h0.xle + 0.65 * h0.chord + c0e * Math.cos(deRad), side * y0, 174 - c0e * Math.sin(deRad));
+          const eleColor = Math.abs(state.de) > 18 ? [239, 68, 68] : [59, 130, 246];
+          polys.push({ pts: side > 0 ? [e0, e1, e2, e3] : [e1, e0, e3, e2], rgb: eleColor, kind: "ctrl" });
+        }
+      }
+      return polys;
+    }
+
+    // =========================================================================
+    // 4. 3D Projection & Render Loop
+    // =========================================================================
+    const c3d = document.getElementById("canvas3d");
+    const ctx3d = c3d.getContext("2d");
+
+    function project3D(p, w, h, alphaRad, bankRad) {
+      // 1. Pitch & Bank aircraft visually by current alpha & aileron bank cue
+      let [x, y, z] = p;
+      // Bank roll around X axis
+      const cb = Math.cos(bankRad), sb = Math.sin(bankRad);
+      const y1 = y * cb - z * sb, z1 = y * sb + z * cb;
+      // Pitch nose up by alpha (in our coords +X is aft, so nose up rotates -X toward +Z)
+      const ca = Math.cos(alphaRad), sa = Math.sin(alphaRad);
+      const x2 = x * ca + z1 * sa;
+      const z2 = -x * sa + z1 * ca;
+
+      // 2. Orbit camera yaw & pitch
+      const cy = Math.cos(state.camYaw), sy = Math.sin(state.camYaw);
+      const x3 = x2 * cy - y1 * sy;
+      const y3 = x2 * sy + y1 * cy;
+      const cp = Math.cos(state.camPitch), sp = Math.sin(state.camPitch);
+      const y4 = y3 * cp - z2 * sp;
+      const z4 = y3 * sp + z2 * cp;
+
+      const fov = 1450;
+      const depth = fov + y4;
+      const sc = (Math.min(w, h) * 0.72 * state.camZoom) / Math.max(depth, 200);
+      return { sx: w * 0.5 + x3 * sc, sy: h * 0.52 - z4 * sc, depth: y4, sc };
+    }
+
+    function draw3DScene(aero) {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = c3d.clientWidth, h = c3d.clientHeight;
+      if (c3d.width !== Math.round(w * dpr) || c3d.height !== Math.round(h * dpr)) {
+        c3d.width = Math.round(w * dpr);
+        c3d.height = Math.round(h * dpr);
+      }
+      ctx3d.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const th = getThemeColors();
+
+      // Subtle wind-tunnel backdrop gradient
+      const grad = ctx3d.createLinearGradient(0, 0, 0, h);
+      if (th.isLight) {
+        grad.addColorStop(0, "#eef2ff");
+        grad.addColorStop(1, "#f8fafc");
+      } else {
+        grad.addColorStop(0, "#0b1220");
+        grad.addColorStop(1, "#111b2e");
+      }
+      ctx3d.fillStyle = grad;
+      ctx3d.fillRect(0, 0, w, h);
+
+      // Subtle wind direction arrow top-left
+      ctx3d.save();
+      ctx3d.fillStyle = th.muted;
+      ctx3d.font = "600 12px system-ui, sans-serif";
+      ctx3d.fillText(`来流 V = ${state.V.toFixed(1)} m/s  |  α = ${state.alpha.toFixed(1)}°  |  ${aero.cfg.label}`, 12, 22);
+      ctx3d.restore();
+
+      const aRad = state.alpha * Math.PI / 180;
+      const bankRad = (state.da * 0.9) * Math.PI / 180;
+      const proj = (p) => project3D(p, w, h, aRad, bankRad);
+
+      // Build and Z-sort polygons
+      const polys = buildAircraftPolys(aero);
+      const lightDir = [-0.45, -0.35, 0.82];
+      const renderList = polys.map(poly => {
+        const pts2 = poly.pts.map(proj);
+        const avgD = pts2.reduce((s, q) => s + q.depth, 0) / pts2.length;
+        // Compute flat normal in model space for shading
+        const a = poly.pts[0], b = poly.pts[1], c = poly.pts[2];
+        const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+        const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+        let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        nx /= nl; ny /= nl; nz /= nl;
+        const ndl = Math.abs(nx * lightDir[0] + ny * lightDir[1] + nz * lightDir[2]);
+        const shade = 0.56 + 0.44 * ndl;
+        return { pts2, avgD, rgb: poly.rgb, kind: poly.kind, shade };
+      });
+      renderList.sort((a, b) => b.avgD - a.avgD);
+
+      // Draw aircraft polygons
+      for (const p of renderList) {
+        ctx3d.beginPath();
+        ctx3d.moveTo(p.pts2[0].sx, p.pts2[0].sy);
+        for (let i = 1; i < p.pts2.length; i++) ctx3d.lineTo(p.pts2[i].sx, p.pts2[i].sy);
+        ctx3d.closePath();
+        const r = Math.min(255, Math.round(p.rgb[0] * p.shade));
+        const g = Math.min(255, Math.round(p.rgb[1] * p.shade));
+        const b = Math.min(255, Math.round(p.rgb[2] * p.shade));
+        ctx3d.fillStyle = `rgb(${r},${g},${b})`;
+        ctx3d.fill();
+        ctx3d.strokeStyle = p.kind === "wing" ? "rgba(15,23,42,0.18)" : "rgba(15,23,42,0.12)";
+        ctx3d.lineWidth = 0.6;
+        ctx3d.stroke();
+      }
+
+      // Animated 3D Streamlines & Wingtip Vortices
+      if (state.showFlow) {
+        const cx = 445, cz = 18;
+        const downwash = Math.max(-0.08, Math.min(0.28, aero.CL * 0.16));
+        const streamYs = [-420, -280, -140, 0, 140, 280, 420];
+        ctx3d.lineWidth = 1.35;
+        for (const sy of streamYs) {
+          ctx3d.beginPath();
+          let started = false;
+          for (let k = 0; k <= 24; k++) {
+            const u = k / 24;
+            const xw = -160 + u * 1240;
+            // Flow rises slightly over wing LE and deflects downward in wake
+            const xWing = 298 + Math.abs(sy) * 0.70;
+            let zw = (sy === 0 ? 95 : 22) + (xw < xWing ? 14 * Math.exp(-Math.pow((xw - xWing) / 160, 2)) : -downwash * (xw - xWing) * 0.65);
+            if (Math.abs(sy) < 85 && xw > 120 && xw < 510) zw += 48 * Math.sin(((xw - 120) / 390) * Math.PI);
+            const sp = proj([xw - cx, sy, zw - cz]);
+            if (!started) { ctx3d.moveTo(sp.sx, sp.sy); started = true; }
+            else ctx3d.lineTo(sp.sx, sp.sy);
+          }
+          ctx3d.strokeStyle = th.isLight ? "rgba(37,99,235,0.28)" : "rgba(56,189,248,0.34)";
+          ctx3d.stroke();
+
+          // Moving flow particle along streamline
+          const phase = ((state.animT * (state.V / 22) + (sy + 500) * 0.0017) % 1 + 1) % 1;
+          const xw = -160 + phase * 1240;
+          const xWing = 298 + Math.abs(sy) * 0.70;
+          let zw = (sy === 0 ? 95 : 22) + (xw < xWing ? 14 * Math.exp(-Math.pow((xw - xWing) / 160, 2)) : -downwash * (xw - xWing) * 0.65);
+          if (Math.abs(sy) < 85 && xw > 120 && xw < 510) zw += 48 * Math.sin(((xw - 120) / 390) * Math.PI);
+          const pp = proj([xw - cx, sy, zw - cz]);
+          ctx3d.beginPath();
+          ctx3d.arc(pp.sx, pp.sy, 2.5, 0, Math.PI * 2);
+          ctx3d.fillStyle = th.isLight ? "rgba(37,99,235,0.75)" : "rgba(125,211,252,0.88)";
+          ctx3d.fill();
+        }
+
+        // Helical Wingtip Trailing Vortices (intensity proportional to CL)
+        const vAmp = Math.max(4, Math.min(26, Math.abs(aero.CL) * 20));
+        const vAlpha = Math.max(0.18, Math.min(0.85, Math.abs(aero.CL) * 0.72));
+        for (const side of [-1, 1]) {
+          ctx3d.beginPath();
+          for (let k = 0; k <= 34; k++) {
+            const u = k / 34;
+            const xw = 665 + u * 430;
+            const theta = side * (u * 14.0 - state.animT * (state.V * 0.35));
+            const rad = vAmp * (0.25 + 0.75 * u);
+            const yw = side * 504 + rad * Math.cos(theta);
+            const zw = -22 + rad * Math.sin(theta) - downwash * u * 120;
+            const sp = proj([xw - cx, yw, zw - cz]);
+            if (k === 0) ctx3d.moveTo(sp.sx, sp.sy); else ctx3d.lineTo(sp.sx, sp.sy);
+          }
+          ctx3d.strokeStyle = aero.maxRatio > 0.96
+            ? `rgba(239,68,68,${vAlpha})`
+            : `rgba(16,185,129,${vAlpha})`;
+          ctx3d.lineWidth = 1.8;
+          ctx3d.stroke();
+        }
+      }
+
+      // 3D Spatial CG / AC / NP Markers + Static Margin Bracket
+      if (state.showMarkers) {
+        const cx = 445, cz = 18;
+        const pCG = proj([state.cg - cx, 0, 26 - cz]);
+        const pAC = proj([aero.xAC - cx, 0, 26 - cz]);
+        const pNP = proj([aero.xNP - cx, 0, 26 - cz]);
+
+        // Static margin line between CG and NP
+        ctx3d.beginPath();
+        ctx3d.moveTo(pCG.sx, pCG.sy);
+        ctx3d.lineTo(pNP.sx, pNP.sy);
+        ctx3d.strokeStyle = aero.SM < 5 ? th.error : (aero.SM > 22 ? th.warning : th.success);
+        ctx3d.lineWidth = 3;
+        ctx3d.stroke();
+
+        const drawMarker = (pt2, color, label, dy, isDiamond) => {
+          ctx3d.save();
+          ctx3d.fillStyle = color;
+          ctx3d.strokeStyle = "#ffffff";
+          ctx3d.lineWidth = 1.6;
+          if (isDiamond) {
+            ctx3d.translate(pt2.sx, pt2.sy);
+            ctx3d.rotate(Math.PI / 4);
+            ctx3d.fillRect(-5, -5, 10, 10);
+            ctx3d.strokeRect(-5, -5, 10, 10);
+            ctx3d.restore();
+          } else {
+            ctx3d.beginPath();
+            ctx3d.arc(pt2.sx, pt2.sy, 6.2, 0, Math.PI * 2);
+            ctx3d.fill();
+            ctx3d.stroke();
+            ctx3d.restore();
+          }
+          ctx3d.font = "700 12px ui-monospace, monospace";
+          const tw = ctx3d.measureText(label).width;
+          const bx = pt2.sx - tw / 2 - 5, by = pt2.sy + dy - 11;
+          ctx3d.fillStyle = th.isLight ? "rgba(255,255,255,0.92)" : "rgba(15,23,42,0.9)";
+          ctx3d.strokeStyle = color;
+          ctx3d.lineWidth = 1.1;
+          ctx3d.beginPath();
+          ctx3d.roundRect(bx, by, tw + 10, 18, 4);
+          ctx3d.fill();
+          ctx3d.stroke();
+          ctx3d.fillStyle = th.fg;
+          ctx3d.fillText(label, pt2.sx - tw / 2, pt2.sy + dy + 2);
+        };
+
+        drawMarker(pCG, "#f59e0b", `CG ${state.cg}`, -22, false);
+        drawMarker(pAC, "#06b6d4", `AC ${aero.xAC.toFixed(0)}`, 24, true);
+        drawMarker(pNP, "#10b981", `NP ${aero.xNP.toFixed(0)}`, -42, true);
+      }
+    }
+
+    // =========================================================================
+    // 5. Crisp 2D Engineering Chart Renderer (Retina + Theme Sync + Live Crosshair)
+    // =========================================================================
+    function prepCanvas(id) {
+      const c = document.getElementById(id);
+      if (!c || c.clientWidth === 0) return null;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = c.clientWidth, h = c.clientHeight;
+      if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
+        c.width = Math.round(w * dpr);
+        c.height = Math.round(h * dpr);
+      }
+      const ctx = c.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return { ctx, w, h };
+    }
+
+    function drawLineChart(id, opts) {
+      const p = prepCanvas(id);
+      if (!p) return;
+      const { ctx, w, h } = p;
+      const th = getThemeColors();
+      const pad = { l: 44, r: 14, t: 18, b: 30 };
+      const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+
+      ctx.clearRect(0, 0, w, h);
+      const [xmin, xmax] = opts.xlim, [ymin, ymax] = opts.ylim;
+      const sx = x => pad.l + ((x - xmin) / (xmax - xmin)) * pw;
+      const sy = y => pad.t + ph - ((y - ymin) / (ymax - ymin)) * ph;
+
+      // Grid & ticks
+      ctx.strokeStyle = th.border;
+      ctx.lineWidth = 0.7;
+      ctx.font = "12px ui-monospace, monospace";
+      ctx.fillStyle = th.muted;
+      for (let i = 0; i <= 4; i++) {
+        const yv = ymin + (ymax - ymin) * (i / 4);
+        const py = sy(yv);
+        ctx.beginPath(); ctx.setLineDash([3, 3]); ctx.moveTo(pad.l, py); ctx.lineTo(pad.l + pw, py); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.textAlign = "right";
+        ctx.fillText(opts.yFmt ? opts.yFmt(yv) : yv.toFixed(1), pad.l - 5, py + 4);
+      }
+      for (let i = 0; i <= 4; i++) {
+        const xv = xmin + (xmax - xmin) * (i / 4);
+        const px = sx(xv);
+        ctx.beginPath(); ctx.setLineDash([3, 3]); ctx.moveTo(px, pad.t); ctx.lineTo(px, pad.t + ph); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.textAlign = "center";
+        ctx.fillText(opts.xFmt ? opts.xFmt(xv) : xv.toFixed(0), px, h - 10);
+      }
+
+      // Optional horizontal bands / ref lines
+      if (opts.hLines) {
+        for (const hl of opts.hLines) {
+          const py = sy(hl.y);
+          ctx.save();
+          ctx.strokeStyle = hl.color;
+          ctx.lineWidth = hl.lw || 1.2;
+          if (hl.dash) ctx.setLineDash(hl.dash);
+          ctx.beginPath(); ctx.moveTo(pad.l, py); ctx.lineTo(pad.l + pw, py); ctx.stroke();
+          ctx.restore();
+        }
+      }
+      if (opts.vBands) {
+        for (const vb of opts.vBands) {
+          ctx.fillStyle = vb.color;
+          ctx.fillRect(sx(vb.x0), pad.t, sx(vb.x1) - sx(vb.x0), ph);
+        }
+      }
+
+      // Series
+      for (const s of opts.series) {
+        ctx.save();
+        ctx.strokeStyle = s.color;
+        ctx.lineWidth = s.lw || 2;
+        if (s.dash) ctx.setLineDash(s.dash);
+        ctx.beginPath();
+        s.xs.forEach((xv, idx) => {
+          const px = sx(xv), py = sy(Math.max(ymin, Math.min(ymax, s.ys[idx])));
+          if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        });
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Live operating dot
+      if (opts.livePt) {
+        const lx = sx(Math.max(xmin, Math.min(xmax, opts.livePt[0])));
+        const ly = sy(Math.max(ymin, Math.min(ymax, opts.livePt[1])));
+        ctx.beginPath();
+        ctx.arc(lx, ly, 5.2, 0, Math.PI * 2);
+        ctx.fillStyle = th.warning;
+        ctx.fill();
+        ctx.strokeStyle = th.fg;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
+
+      // Compact top legend
+      if (opts.legend) {
+        let lx = pad.l + 4;
+        ctx.textAlign = "left";
+        ctx.font = "12px system-ui, sans-serif";
+        for (const lg of opts.legend) {
+          ctx.fillStyle = lg.color;
+          ctx.fillRect(lx, 4, 10, 3);
+          ctx.fillStyle = th.muted;
+          ctx.fillText(lg.text, lx + 14, 10);
+          lx += ctx.measureText(lg.text).width + 24;
+        }
+      }
+    }
+
+    function drawDragBars() {
+      const p = prepCanvas("chDrag");
+      if (!p) return;
+      const { ctx, w, h } = p;
+      const th = getThemeColors();
+      ctx.clearRect(0, 0, w, h);
+      const cats = ["机身/座舱", "主翼干扰", "进气/涵道", "舵角/缝隙", "垂尾/平尾", "4片翼刀"];
+      const vb = AERO.baseline.cd0_bd, vo = AERO.optimized.cd0_bd;
+      const padL = 72, padR = 38, padT = 22, padB = 12;
+      const rowH = (h - padT - padB) / cats.length;
+      const maxV = 115;
+
+      // Legend
+      ctx.font = "12px system-ui, sans-serif";
+      ctx.fillStyle = th.error; ctx.fillRect(padL, 4, 10, 8);
+      ctx.fillStyle = th.muted; ctx.fillText("v5 基准 (372)", padL + 14, 12);
+      ctx.fillStyle = th.success; ctx.fillRect(padL + 106, 4, 10, 8);
+      ctx.fillStyle = th.muted; ctx.fillText("v6 优化 (329, -12%)", padL + 120, 12);
+
+      cats.forEach((cat, i) => {
+        const y0 = padT + i * rowH;
+        const bw = w - padL - padR;
+        const bh = Math.max(8, rowH * 0.34);
+        ctx.fillStyle = th.fg;
+        ctx.textAlign = "right";
+        ctx.font = "12px system-ui, sans-serif";
+        ctx.fillText(cat, padL - 6, y0 + rowH * 0.56);
+
+        const wB = (vb[i] / maxV) * bw, wO = (vo[i] / maxV) * bw;
+        ctx.fillStyle = th.error;
+        ctx.fillRect(padL, y0 + rowH * 0.14, wB, bh);
+        ctx.fillStyle = th.success;
+        ctx.fillRect(padL, y0 + rowH * 0.52, wO, bh);
+
+        ctx.textAlign = "left";
+        ctx.font = "12px ui-monospace, monospace";
+        ctx.fillStyle = th.error;
+        ctx.fillText(String(vb[i]), padL + wB + 4, y0 + rowH * 0.14 + bh - 1);
+        ctx.fillStyle = th.success;
+        ctx.fillText(String(vo[i]), padL + wO + 4, y0 + rowH * 0.52 + bh - 1);
+      });
+    }
+
+    function drawCharts(aero) {
+      const th = getThemeColors();
+      if (state.activeTab === "polars") {
+        drawLineChart("chCL", {
+          xlim: [-4, 18], ylim: [-0.2, 1.35],
+          series: [
+            { xs: AERO.alphas, ys: AERO.baseline.CL_v28, color: th.error },
+            { xs: AERO.alphas, ys: AERO.optimized.CL_v28, color: th.success }
+          ],
+          livePt: [state.alpha, aero.CL],
+          hLines: [{ y: 0, color: th.border }],
+          legend: [{ color: th.error, text: "v5 基准" }, { color: th.success, text: "v6 优化" }]
+        });
+        drawLineChart("chLD", {
+          xlim: [-4, 18], ylim: [-4, 11.5],
+          series: [
+            { xs: AERO.alphas, ys: AERO.baseline.LD_v28, color: th.error },
+            { xs: AERO.alphas, ys: AERO.optimized.LD_v28, color: th.success }
+          ],
+          livePt: [state.alpha, aero.LD],
+          hLines: [{ y: 0, color: th.border }],
+          legend: [{ color: th.error, text: "v5 (9.65)" }, { color: th.success, text: "v6 (10.49)" }]
+        });
+        drawLineChart("chCm", {
+          xlim: [-4, 18], ylim: [-0.55, 0.15],
+          series: [
+            { xs: AERO.alphas, ys: AERO.baseline.Cm_v28, color: th.error },
+            { xs: AERO.alphas, ys: AERO.optimized.Cm_v28, color: th.success }
+          ],
+          livePt: [state.alpha, aero.Cm],
+          hLines: [{ y: 0, color: th.fg, dash: [4, 3] }],
+          legend: [{ color: th.error, text: "v5 (385mm)" }, { color: th.success, text: "v6 (461mm)" }]
+        });
+      } else if (state.activeTab === "speed") {
+        drawLineChart("chNP", {
+          xlim: [14, 60], ylim: [375, 500],
+          yFmt: v => v.toFixed(0),
+          series: [
+            { xs: AERO.speeds, ys: AERO.optimized.x_NP, color: th.success },
+            { xs: AERO.speeds, ys: AERO.baseline.x_AC, color: th.primary, dash: [4, 3] }
+          ],
+          hLines: [
+            { y: state.cg, color: th.warning, lw: 2, dash: [5, 3] },
+            { y: 461, color: th.success, lw: 1, dash: [2, 2] }
+          ],
+          livePt: [state.V, aero.xNP],
+          legend: [{ color: th.success, text: "NP" }, { color: th.primary, text: "AC" }, { color: th.warning, text: "当前CG" }]
+        });
+        drawLineChart("chTrim", {
+          xlim: [14, 60], ylim: [-26, 6],
+          yFmt: v => v.toFixed(0) + "°",
+          series: [
+            { xs: AERO.speeds, ys: AERO.baseline.de_trim, color: th.error },
+            { xs: AERO.speeds, ys: AERO.optimized.de_trim, color: th.success }
+          ],
+          hLines: [
+            { y: 0, color: th.fg, dash: [3, 3] },
+            { y: -25, color: th.error, dash: [2, 2] }
+          ],
+          livePt: [state.V, Math.max(-25, Math.min(5, state.de))],
+          legend: [{ color: th.error, text: "v5 配平舵" }, { color: th.success, text: "v6 零阻力配平" }]
+        });
+        drawLineChart("chG", {
+          xlim: [14, 60], ylim: [0, 12],
+          yFmt: v => v.toFixed(0) + "G",
+          series: [
+            { xs: AERO.speeds, ys: AERO.optimized.n_inst, color: th.primary, dash: [4, 3] },
+            { xs: AERO.speeds, ys: AERO.baseline.n_sust, color: th.error },
+            { xs: AERO.speeds, ys: AERO.optimized.n_sust, color: th.success }
+          ],
+          livePt: [state.V, Math.max(0, Math.min(12, aero.gLoad))],
+          legend: [{ color: th.primary, text: "瞬时G" }, { color: th.error, text: "v5持续G" }, { color: th.success, text: "v6持续G" }]
+        });
+      } else if (state.activeTab === "span") {
+        const ys = aero.strips.map(s => s.yf * 100);
+        const ratiosLive = aero.strips.map(s => s.ratio);
+        const other = evalLiveAero(state.mode === "baseline" ? "optimized" : "baseline");
+        const ratiosOther = other.strips.map(s => s.ratio);
+        drawLineChart("chStall", {
+          xlim: [0, 100], ylim: [0, 1.35],
+          xFmt: v => v.toFixed(0) + "%",
+          vBands: [{ x0: 54, x1: 95, color: "rgba(59,130,246,0.10)" }],
+          hLines: [{ y: 1.0, color: th.error, lw: 1.6, dash: [5, 3] }],
+          series: [
+            { xs: ys, ys: state.mode === "baseline" ? ratiosLive : ratiosOther, color: th.error },
+            { xs: ys, ys: state.mode === "optimized" ? ratiosLive : ratiosOther, color: th.success }
+          ],
+          livePt: [aero.peakYf * 100, aero.maxRatio],
+          legend: [{ color: th.error, text: "v5 基准" }, { color: th.success, text: "v6 优化" }, { color: th.primary, text: "浅蓝=副翼区" }]
+        });
+        // Spanwise load vs ideal elliptic
+        const ccl = aero.strips.map(s => s.c_cl);
+        const maxEll = Math.max(0.25, ccl[0] * 1.12);
+        const ell = ys.map(y => maxEll * Math.sqrt(Math.max(0, 1 - Math.pow(y / 100, 2))));
+        drawLineChart("chSpanLoad", {
+          xlim: [0, 100], ylim: [0, Math.max(1.3, maxEll * 1.18)],
+          xFmt: v => v.toFixed(0) + "%",
+          series: [
+            { xs: ys, ys: ell, color: th.muted, dash: [5, 4] },
+            { xs: ys, ys: ccl, color: state.mode === "baseline" ? th.error : th.success, lw: 2.4 }
+          ],
+          legend: [{ color: th.muted, text: "理想椭圆分布" }, { color: state.mode === "baseline" ? th.error : th.success, text: "当前展向升力 c·Cl/MAC" }]
+        });
+      } else if (state.activeTab === "opt") {
+        drawDragBars();
+      }
+    }
+
+    // =========================================================================
+    // 6. UI Sync, Presets & Interactions
+    // =========================================================================
+    function updateAll() {
+      const aero = evalLiveAero();
+
+      // Header badge & toggle styles
+      const bBase = document.getElementById("btnBase");
+      const bOpt = document.getElementById("btnOpt");
+      const badge = document.getElementById("badgeConfig");
+      if (state.mode === "baseline") {
+        bBase.className = "px-3 py-1.5 text-xs font-semibold rounded-md bg-[var(--error)] text-white";
+        bOpt.className = "px-3 py-1.5 text-xs font-semibold rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)]";
+        badge.textContent = "当前 v5 基准 (-1.5°扭转)";
+        badge.style.color = "var(--error)";
+        badge.style.borderColor = "var(--error)";
+      } else {
+        bOpt.className = "px-3 py-1.5 text-xs font-semibold rounded-md bg-[var(--success)] text-white";
+        bBase.className = "px-3 py-1.5 text-xs font-semibold rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)]";
+        badge.textContent = "v6 气动优化 (-4.2°扭转 + CG 461)";
+        badge.style.color = "var(--success)";
+        badge.style.borderColor = "var(--success)";
+      }
+
+      // Slider readouts
+      document.getElementById("valV").textContent = `${state.V.toFixed(1)} m/s (${(state.V * 3.6).toFixed(0)} km/h)`;
+      document.getElementById("valAlpha").textContent = `${state.alpha.toFixed(1)}°`;
+      document.getElementById("valCG").textContent = `${state.cg} mm`;
+      document.getElementById("valDe").textContent = `${state.de > 0 ? "+" : ""}${state.de.toFixed(1)}°`;
+      document.getElementById("valDf").textContent = `${state.df}°`;
+      document.getElementById("valDa").textContent = `${state.da > 0 ? "+" : ""}${state.da}°`;
+      document.getElementById("reReadout").textContent = `Re ${aero.Re_k.toFixed(0)}k`;
+
+      // KPIs
+      document.getElementById("kpiCL").textContent = aero.CL.toFixed(2);
+      document.getElementById("kpiLD").textContent = `L/D ${aero.LD.toFixed(1)}`;
+      document.getElementById("kpiNP").textContent = `${aero.xNP.toFixed(1)} mm`;
+      document.getElementById("kpiAC").textContent = `AC ${aero.xAC.toFixed(1)}`;
+      document.getElementById("kpiSM").textContent = `${aero.SM.toFixed(1)}%`;
+
+      const smTag = document.getElementById("kpiSMTag");
+      if (aero.SM < 2) { smTag.textContent = "尾重失稳!"; smTag.style.color = "var(--error)"; }
+      else if (aero.SM < 8) { smTag.textContent = "偏灵敏"; smTag.style.color = "var(--warning)"; }
+      else if (aero.SM <= 16) { smTag.textContent = "黄金区"; smTag.style.color = "var(--success)"; }
+      else { smTag.textContent = "过头重"; smTag.style.color = "var(--error)"; }
+
+      document.getElementById("kpiCm").textContent = `${aero.Cm > 0 ? "+" : ""}${aero.Cm.toFixed(3)}`;
+      document.getElementById("kpiDeReq").textContent = `配平需 ${aero.de_req.toFixed(1)}°`;
+      document.getElementById("kpiG").textContent = `${aero.gLoad.toFixed(2)} G`;
+      document.getElementById("kpiRoll").textContent = `${Math.abs(aero.rollRate).toFixed(0)}°/s`;
+
+      const stEl = document.getElementById("kpiStall");
+      const stPos = document.getElementById("kpiStallPos");
+      stPos.textContent = `峰 ${(aero.peakYf * 100).toFixed(0)}%展长`;
+      if (aero.maxRatio >= 0.98) {
+        stEl.textContent = aero.peakYf > 0.65 ? "翼尖失速!" : "翼根失速";
+        stEl.style.color = aero.peakYf > 0.65 ? "var(--error)" : "var(--warning)";
+      } else if (aero.maxRatio >= 0.85) {
+        stEl.textContent = "临界预警";
+        stEl.style.color = "var(--warning)";
+      } else {
+        stEl.textContent = "流态健康";
+        stEl.style.color = "var(--success)";
+      }
+
+      // Thrust / Drag bar
+      document.getElementById("valTD").textContent = `${aero.thrustN.toFixed(1)} N / ${aero.dragN.toFixed(1)} N`;
+      const ratioTD = Math.min(100, (aero.dragN / Math.max(aero.thrustN, 0.5)) * 100);
+      const bar = document.getElementById("barTD");
+      bar.style.width = `${ratioTD.toFixed(0)}%`;
+      bar.style.background = aero.dragN > aero.thrustN ? "var(--error)" : (ratioTD > 75 ? "var(--warning)" : "var(--success)");
+
+      // Live contextual diagnosis & alert banner
+      const banner = document.getElementById("alertBanner");
+      const diag = document.getElementById("liveDiag");
+      if (aero.maxRatio >= 0.98 && aero.peakYf > 0.65) {
+        banner.className = "pointer-events-none absolute right-3 top-3 max-w-xs rounded-lg px-3 py-2 text-xs font-semibold border bg-[var(--card)]/95 text-[var(--error)] border-[var(--error)]";
+        banner.textContent = `⚠ 翼尖先失速！峰值在 ${(aero.peakYf * 100).toFixed(0)}% 副翼区，易触发掉翼尖 + 上仰。切换「v6 气动优化」即可看到失速点内移至翼中段！`;
+        diag.textContent = "诊断：当前外段失速比超限，建议加大负扭转至 -4.2° 并保持翼尖 12% 较厚翼型。";
+      } else if (Math.abs(aero.de_req) > 20) {
+        banner.className = "pointer-events-none absolute right-3 top-3 max-w-xs rounded-lg px-3 py-2 text-xs font-semibold border bg-[var(--card)]/95 text-[var(--error)] border-[var(--error)]";
+        banner.textContent = `⚠ 过头重！配平需要 ${aero.de_req.toFixed(1)}° 升降舵（接近 -25° 饱和）。把 CG 滑块拖到 461 mm 即可恢复轻盈配平！`;
+        diag.textContent = "诊断：CG 远在 NP (485 mm) 之前导致静裕度过大，升降舵行程吃紧且配平阻力暴增。";
+      } else if (aero.SM < 3) {
+        banner.className = "pointer-events-none absolute right-3 top-3 max-w-xs rounded-lg px-3 py-2 text-xs font-semibold border bg-[var(--card)]/95 text-[var(--error)] border-[var(--error)]";
+        banner.textContent = `⚠ 重心过于靠后 (SM=${aero.SM.toFixed(1)}%)！纵向静不稳定，极易抬头失控。建议 CG ≤ 466 mm。`;
+        diag.textContent = "诊断：重心太靠近全机中性点 NP，请将电池前移使 CG 保持在 455–466 mm。";
+      } else if (aero.dragN > aero.thrustN) {
+        banner.className = "pointer-events-none absolute right-3 top-3 max-w-xs rounded-lg px-3 py-2 text-xs font-semibold border bg-[var(--card)]/95 text-[var(--warning)] border-[var(--warning)]";
+        banner.textContent = `推力不足以维持当前速度/过载（阻力 ${aero.dragN.toFixed(1)} N > 满推 ${aero.thrustN.toFixed(1)} N），将减速掉高。`;
+        diag.textContent = "诊断：超过 70mm 6S 涵道平飞极速或持续盘旋推力边界。";
+      } else {
+        banner.className = "hidden";
+        diag.textContent = state.mode === "optimized"
+          ? `状态极佳：SM=${aero.SM.toFixed(1)}% 黄金静裕度，剩余推力 ${(aero.thrustN - aero.dragN).toFixed(1)} N，翼展载荷均匀安全。`
+          : `提示：可点击右上角「v6 气动优化」或拖动 CG 至 461 mm，对比配平舵偏与升阻比提升！`;
+      }
+
+      draw3DScene(aero);
+      drawCharts(aero);
+    }
+
+    function syncSlidersFromState() {
+      document.getElementById("slV").value = state.V;
+      document.getElementById("slAlpha").value = state.alpha;
+      document.getElementById("slCG").value = state.cg;
+      document.getElementById("slDe").value = state.de;
+      document.getElementById("slDf").value = state.df;
+      document.getElementById("slDa").value = state.da;
+    }
+
+    function applyPreset(name) {
+      if (name === "cruise") {
+        state.V = 26; state.alpha = 3.5; state.df = 0; state.da = 0;
+      } else if (name === "approach") {
+        state.V = 14; state.alpha = 8.0; state.df = 25; state.da = 0;
+      } else if (name === "stall") {
+        state.V = 18; state.alpha = 13.0; state.df = 0; state.da = 0;
+        state.camYaw = -0.35; state.camPitch = 0.72;
+      } else if (name === "sprint") {
+        state.V = 42; state.alpha = 0.5; state.df = 0; state.da = 0;
+      } else if (name === "turn") {
+        state.V = 30; state.alpha = 8.5; state.df = 0; state.da = 12;
+      }
+      // Auto-trim elevator for the preset
+      const tmp = evalLiveAero();
+      state.de = Math.max(-25, Math.min(25, Math.round(tmp.de_req * 2) / 2));
+      syncSlidersFromState();
+      updateAll();
+    }
+
+    // Bind Controls
+    document.getElementById("btnBase").addEventListener("click", () => {
+      state.mode = "baseline";
+      state.cg = AERO.baseline.defaultCG;
+      const tmp = evalLiveAero();
+      state.de = Math.max(-25, Math.min(25, Math.round(tmp.de_req * 2) / 2));
+      syncSlidersFromState();
+      updateAll();
+    });
+    document.getElementById("btnOpt").addEventListener("click", () => {
+      state.mode = "optimized";
+      state.cg = AERO.optimized.defaultCG;
+      const tmp = evalLiveAero();
+      state.de = Math.max(-25, Math.min(25, Math.round(tmp.de_req * 2) / 2));
+      syncSlidersFromState();
+      updateAll();
+    });
+    document.getElementById("btnAutoTrim").addEventListener("click", () => {
+      const tmp = evalLiveAero();
+      state.de = Math.max(-25, Math.min(25, Math.round(tmp.de_req * 2) / 2));
+      syncSlidersFromState();
+      updateAll();
+    });
+
+    [["slV", "V"], ["slAlpha", "alpha"], ["slCG", "cg"], ["slDe", "de"], ["slDf", "df"], ["slDa", "da"]].forEach(([id, key]) => {
+      document.getElementById(id).addEventListener("input", e => {
+        state[key] = parseFloat(e.target.value);
+        updateAll();
+      });
+    });
+    document.getElementById("chkFlow").addEventListener("change", e => { state.showFlow = e.target.checked; updateAll(); });
+    document.getElementById("chkMarkers").addEventListener("change", e => { state.showMarkers = e.target.checked; updateAll(); });
+
+    document.querySelectorAll(".preset-btn").forEach(btn => {
+      btn.addEventListener("click", () => applyPreset(btn.dataset.preset));
+    });
+
+    document.querySelectorAll(".cam-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const c = btn.dataset.cam;
+        if (c === "iso") { state.camYaw = -0.62; state.camPitch = 0.34; state.camZoom = 1.05; }
+        else if (c === "top") { state.camYaw = 0.0; state.camPitch = 1.48; state.camZoom = 1.02; }
+        else if (c === "side") { state.camYaw = 0.0; state.camPitch = 0.02; state.camZoom = 1.15; }
+        else if (c === "front") { state.camYaw = -1.56; state.camPitch = 0.14; state.camZoom = 1.10; }
+        updateAll();
+      });
+    });
+
+    // Tabs
+    function setTab(tab) {
+      state.activeTab = tab;
+      document.querySelectorAll(".tab-btn").forEach(b => {
+        const active = b.dataset.tab === tab;
+        b.style.borderColor = active ? "var(--primary)" : "transparent";
+        b.style.color = active ? "var(--foreground)" : "var(--muted-foreground)";
+      });
+      document.querySelectorAll(".tab-panel").forEach(p => {
+        p.classList.toggle("hidden", p.id !== `tab-${tab}`);
+      });
+      updateAll();
+    }
+    document.querySelectorAll(".tab-btn").forEach(b => b.addEventListener("click", () => setTab(b.dataset.tab)));
+
+    // 3D Orbit Drag & Wheel Zoom
+    let dragging = false, lastX = 0, lastY = 0;
+    c3d.addEventListener("pointerdown", e => { dragging = true; lastX = e.clientX; lastY = e.clientY; c3d.setPointerCapture(e.pointerId); });
+    c3d.addEventListener("pointermove", e => {
+      if (!dragging) return;
+      state.camYaw += (e.clientX - lastX) * 0.009;
+      state.camPitch = Math.max(-1.45, Math.min(1.52, state.camPitch + (e.clientY - lastY) * 0.009));
+      lastX = e.clientX; lastY = e.clientY;
+    });
+    c3d.addEventListener("pointerup", () => { dragging = false; });
+    c3d.addEventListener("wheel", e => {
+      e.preventDefault();
+      state.camZoom = Math.max(0.65, Math.min(1.8, state.camZoom * (e.deltaY > 0 ? 0.94 : 1.06)));
+    }, { passive: false });
+
+    // Smooth animation loop for streamlines & wingtip vortices
+    let lastTs = 0;
+    function tick(ts) {
+      const dt = Math.min(0.05, (ts - lastTs) / 1000 || 0.016);
+      lastTs = ts;
+      state.animT += dt * 0.65;
+      draw3DScene(evalLiveAero());
+      requestAnimationFrame(tick);
+    }
+
+    window.addEventListener("resize", () => updateAll());
+    window.addEventListener("themechange", () => updateAll());
+
+    // Initial boot
+    setTab("polars");
+    applyPreset("cruise");
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>

@@ -1,0 +1,1080 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MiG-15bis 1.3m (1300 mm) 交互式 3D 气动与最佳效率仿真</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    input[type="range"] { height: 6px; border-radius: 999px; cursor: pointer; }
+    canvas { display: block; touch-action: none; }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased p-0 m-0">
+  <div class="max-w-7xl mx-auto px-3 sm:px-5 py-4 space-y-4 min-w-0">
+
+    <!-- Header & Dual Switcher (1.3m Variant + Baseline/Optimized) -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <h1 class="text-base sm:text-lg font-bold tracking-tight">MiG-15bis 1.3 米翼展 (1300 mm) 3D 气动与效率仿真</h1>
+          <span id="badgeInfo" class="text-xs font-semibold px-2.5 py-0.5 rounded-full border">AR 6.51 · 70mm 涵道</span>
+        </div>
+        <p id="subInfo" class="text-xs text-[var(--muted-foreground)] mt-1">
+          精确 3D 涡格法 + 低雷诺数粘性 + 涵道推进效率联合求解（一键对比「仅加长机翼」与「等比放大整机」）
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 shrink-0">
+        <div class="inline-flex rounded-lg border border-[var(--border)] p-0.5 bg-[var(--background)]">
+          <button id="btnStretch" class="px-3 py-1.5 text-xs font-semibold rounded-md transition-colors">1.3m 加长翼 (AR 6.51)</button>
+          <button id="btnScale" class="px-3 py-1.5 text-xs font-semibold rounded-md transition-colors">1.3m 等比放大 (90涵道)</button>
+        </div>
+        <div class="inline-flex rounded-lg border border-[var(--border)] p-0.5 bg-[var(--background)]">
+          <button id="btnBase" class="px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors">基准版</button>
+          <button id="btnOpt" class="px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors">气动优化版</button>
+        </div>
+        <button id="btnAutoTrim" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90">
+          自动配平
+        </button>
+      </div>
+    </header>
+
+    <!-- One-Click Optimal Efficiency & Maneuver Presets -->
+    <div class="flex items-center gap-2 overflow-x-auto whitespace-nowrap pb-1">
+      <span class="text-xs font-medium text-[var(--muted-foreground)] shrink-0">最佳效率 / 机动工况：</span>
+      <button data-preset="best_range" class="preset-btn px-3 py-1.5 text-xs font-semibold rounded-lg border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)]">最远航程 (最低 Wh/km)</button>
+      <button data-preset="best_glide" class="preset-btn px-3 py-1.5 text-xs font-semibold rounded-lg border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)]">最佳滑翔 (L/D max)</button>
+      <button data-preset="max_endur" class="preset-btn px-3 py-1.5 text-xs font-semibold rounded-lg border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)]">最长留空 (最低电功)</button>
+      <button data-preset="stall" class="preset-btn px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)]">大攻角翼尖失速 α=12°</button>
+      <button data-preset="sprint" class="preset-btn px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)]">高速冲刺 / 高G盘旋</button>
+    </div>
+
+    <!-- Live KPI Strip -->
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3">
+        <div class="text-xs text-[var(--muted-foreground)]">升力 CL / 升阻比</div>
+        <div class="mt-1 flex items-baseline gap-1.5">
+          <span id="kpiCL" class="text-base font-bold font-mono tabular-nums">0.56</span>
+          <span id="kpiLD" class="text-xs font-mono tabular-nums text-[var(--success)] font-semibold">L/D 10.6</span>
+        </div>
+      </div>
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3">
+        <div class="text-xs text-[var(--muted-foreground)]">实飞电耗 / 电功率</div>
+        <div class="mt-1 flex items-baseline gap-1.5">
+          <span id="kpiWh" class="text-base font-bold font-mono tabular-nums">1.06</span>
+          <span id="kpiPW" class="text-xs font-mono tabular-nums text-[var(--muted-foreground)]">51.5 W</span>
+        </div>
+      </div>
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3">
+        <div class="text-xs text-[var(--muted-foreground)]">中性点 NP / 气动中心</div>
+        <div class="mt-1 flex items-baseline gap-1.5">
+          <span id="kpiNP" class="text-base font-bold font-mono tabular-nums">529</span>
+          <span id="kpiAC" class="text-xs font-mono tabular-nums text-[var(--muted-foreground)]">AC 498</span>
+        </div>
+      </div>
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3">
+        <div class="text-xs text-[var(--muted-foreground)]">静裕度 SM (重心)</div>
+        <div class="mt-1 flex items-baseline gap-1.5">
+          <span id="kpiSM" class="text-base font-bold font-mono tabular-nums">11.5%</span>
+          <span id="kpiSMTag" class="text-xs font-semibold">黄金区</span>
+        </div>
+      </div>
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3">
+        <div class="text-xs text-[var(--muted-foreground)]">过载 G / 滚转速率</div>
+        <div class="mt-1 flex items-baseline gap-1.5">
+          <span id="kpiG" class="text-base font-bold font-mono tabular-nums">1.00 G</span>
+          <span id="kpiRoll" class="text-xs font-mono tabular-nums text-[var(--muted-foreground)]">0°/s</span>
+        </div>
+      </div>
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3">
+        <div class="text-xs text-[var(--muted-foreground)]">翼尖失速状态</div>
+        <div class="mt-1 flex items-baseline gap-1.5">
+          <span id="kpiStall" class="text-base font-bold">流态健康</span>
+          <span id="kpiStallPos" class="text-xs font-mono tabular-nums text-[var(--muted-foreground)]">峰 50%</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main 3D Viewport + Control Panel -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <section class="lg:col-span-8 bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden flex flex-col min-w-0">
+        <div class="px-3.5 py-2.5 border-b border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs font-bold">1.3m 实时 3D 变形风洞与翼面失速云图（拖拽 360° 旋转）</span>
+          <div class="flex flex-wrap items-center gap-1.5 text-xs">
+            <button data-cam="iso" class="cam-btn px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)]">3/4 视角</button>
+            <button data-cam="top" class="cam-btn px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)]">俯视云图</button>
+            <button data-cam="side" class="cam-btn px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)]">侧视 CG/NP</button>
+            <button data-cam="front" class="cam-btn px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)]">迎头涡流</button>
+            <label class="inline-flex items-center gap-1 ml-1 cursor-pointer select-none text-[var(--muted-foreground)]">
+              <input id="chkFlow" type="checkbox" checked class="accent-[var(--primary)]" />流线
+            </label>
+            <label class="inline-flex items-center gap-1 cursor-pointer select-none text-[var(--muted-foreground)]">
+              <input id="chkMarkers" type="checkbox" checked class="accent-[var(--primary)]" />CG/AC/NP
+            </label>
+          </div>
+        </div>
+        <div class="relative w-full" style="height: 410px;">
+          <canvas id="canvas3d" class="w-full h-full"></canvas>
+          <div class="pointer-events-none absolute left-3 bottom-3 bg-[var(--card)]/90 border border-[var(--border)] rounded-lg px-2.5 py-2 text-xs space-y-1.5">
+            <div class="font-semibold">机翼局部载荷 / 失速热力云图 (Cl / Cl_max)</div>
+            <div class="flex items-center gap-2">
+              <span class="font-mono text-[var(--muted-foreground)]">低</span>
+              <div class="w-28 h-2.5 rounded" style="background: linear-gradient(90deg, #2563eb 0%, #06b6d4 30%, #10b981 58%, #f59e0b 80%, #ef4444 100%);"></div>
+              <span class="font-mono text-[var(--error)] font-semibold">失速 ≥1.0</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-3 text-[var(--muted-foreground)]">
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:#f59e0b"></span>CG 重心</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rotate-45 inline-block" style="background:#06b6d4"></span>AC 气动中心</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rotate-45 inline-block" style="background:#10b981"></span>NP 中性点</span>
+            </div>
+          </div>
+          <div id="alertBanner" class="hidden pointer-events-none absolute right-3 top-3 max-w-xs rounded-lg px-3 py-2 text-xs font-semibold border shadow-sm"></div>
+        </div>
+      </section>
+
+      <!-- Sliders -->
+      <aside class="lg:col-span-4 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3 flex flex-col justify-between min-w-0">
+        <div class="space-y-3">
+          <div class="flex items-center justify-between border-b border-[var(--card-border)] pb-2">
+            <h2 class="text-sm font-bold">1.3m 实时操纵与效率面板</h2>
+            <span id="geomTag" class="text-xs font-mono text-[var(--muted-foreground)]">AUW 1.65kg</span>
+          </div>
+
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs">
+              <label for="slV" class="text-[var(--muted-foreground)]">飞行速度 V</label>
+              <span id="valV" class="font-mono font-semibold tabular-nums">13.5 m/s (49 km/h)</span>
+            </div>
+            <input id="slV" type="range" min="10" max="60" step="0.5" value="13.5" class="w-full accent-[var(--primary)]" />
+          </div>
+
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs">
+              <label for="slAlpha" class="text-[var(--muted-foreground)]">迎角 α</label>
+              <span id="valAlpha" class="font-mono font-semibold tabular-nums">6.1°</span>
+            </div>
+            <input id="slAlpha" type="range" min="-4" max="18" step="0.2" value="6.1" class="w-full accent-[var(--primary)]" />
+          </div>
+
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs">
+              <label for="slCG" class="text-[var(--muted-foreground)]">重心 CG（距机头）</label>
+              <span id="valCG" class="font-mono font-semibold tabular-nums">505 mm</span>
+            </div>
+            <input id="slCG" type="range" min="440" max="640" step="1" value="505" class="w-full accent-[var(--warning)]" />
+            <div id="cgHints" class="flex justify-between text-xs text-[var(--muted-foreground)]">
+              <span>461 (原1m)</span>
+              <span class="font-semibold text-[var(--success)]">505 (黄金CG)</span>
+              <span>529 (NP)</span>
+            </div>
+          </div>
+
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs">
+              <label for="slDe" class="text-[var(--muted-foreground)]">升降舵偏角 δe（负=抬头）</label>
+              <span id="valDe" class="font-mono font-semibold tabular-nums">-5.6°</span>
+            </div>
+            <input id="slDe" type="range" min="-25" max="25" step="0.5" value="-5.6" class="w-full accent-[var(--primary)]" />
+          </div>
+
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs">
+              <label for="slDf" class="text-[var(--muted-foreground)]">襟翼下偏 δf</label>
+              <span id="valDf" class="font-mono font-semibold tabular-nums">0°</span>
+            </div>
+            <input id="slDf" type="range" min="0" max="35" step="1" value="0" class="w-full accent-[var(--primary)]" />
+          </div>
+
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs">
+              <label for="slDa" class="text-[var(--muted-foreground)]">副翼输入 δa（横滚）</label>
+              <span id="valDa" class="font-mono font-semibold tabular-nums">0°</span>
+            </div>
+            <input id="slDa" type="range" min="-20" max="20" step="1" value="0" class="w-full accent-[var(--primary)]" />
+          </div>
+        </div>
+
+        <div class="pt-3 border-t border-[var(--card-border)] space-y-2 text-xs">
+          <div class="flex justify-between">
+            <span id="lblTD" class="text-[var(--muted-foreground)]">70mm 满推 / 当前阻力</span>
+            <span id="valTD" class="font-mono font-semibold tabular-nums">15.8 N / 1.5 N</span>
+          </div>
+          <div class="w-full h-2 rounded-full bg-[var(--background)] overflow-hidden border border-[var(--border)]">
+            <div id="barTD" class="h-full rounded-full transition-all" style="width:12%; background: var(--success);"></div>
+          </div>
+          <div id="sweetSummary" class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-xs leading-relaxed">
+            最佳效率摘要
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Bottom 4-Tab Analytics Panel -->
+    <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden min-w-0">
+      <div class="px-3 pt-2.5 border-b border-[var(--card-border)] flex items-center gap-1.5 overflow-x-auto whitespace-nowrap">
+        <button data-tab="eff" class="tab-btn px-3 py-2 text-xs font-semibold border-b-2 transition-colors">最佳效率曲线 (L/D · Wh/km · 电功率)</button>
+        <button data-tab="polars" class="tab-btn px-3 py-2 text-xs font-semibold border-b-2 transition-colors">气动极曲线 (CL · L/D · Cm)</button>
+        <button data-tab="speed" class="tab-btn px-3 py-2 text-xs font-semibold border-b-2 transition-colors">气动中心 AC/NP · 配平与过载</button>
+        <button data-tab="span" class="tab-btn px-3 py-2 text-xs font-semibold border-b-2 transition-colors">翼尖失速诊断 &amp; 1.3m 改型要点</button>
+      </div>
+
+      <!-- Tab 1: Efficiency Curves -->
+      <div id="tab-eff" class="tab-panel p-4 grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="space-y-1.5 min-w-0">
+          <div class="text-xs font-semibold">1G 配平升阻比 L/D vs 速度（最佳滑翔点）</div>
+          <div class="w-full" style="height:225px;"><canvas id="chEffLD" class="w-full h-full"></canvas></div>
+        </div>
+        <div class="space-y-1.5 min-w-0">
+          <div class="text-xs font-semibold">每公里耗电 Wh/km vs 速度（最远航程点）</div>
+          <div class="w-full" style="height:225px;"><canvas id="chEffWh" class="w-full h-full"></canvas></div>
+        </div>
+        <div class="space-y-1.5 min-w-0">
+          <div class="text-xs font-semibold">平飞电功率 P_elec (W) vs 速度（最长留空点）</div>
+          <div class="w-full" style="height:225px;"><canvas id="chEffPW" class="w-full h-full"></canvas></div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Polars -->
+      <div id="tab-polars" class="tab-panel hidden p-4 grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="space-y-1.5 min-w-0">
+          <div class="text-xs font-semibold">升力曲线 CL - α</div>
+          <div class="w-full" style="height:225px;"><canvas id="chCL" class="w-full h-full"></canvas></div>
+        </div>
+        <div class="space-y-1.5 min-w-0">
+          <div class="text-xs font-semibold">升阻比极曲线 L/D - α（1.3m 基准 vs 优化）</div>
+          <div class="w-full" style="height:225px;"><canvas id="chLD" class="w-full h-full"></canvas></div>
+        </div>
+        <div class="space-y-1.5 min-w-0">
+          <div class="text-xs font-semibold">俯仰力矩 Cm - α</div>
+          <div class="w-full" style="height:225px;"><canvas id="chCm" class="w-full h-full"></canvas></div>
+        </div>
+      </div>
+
+      <!-- Tab 3: Speed / AC / NP / Maneuver -->
+      <div id="tab-speed" class="tab-panel hidden p-4 grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="space-y-1.5 min-w-0">
+          <div class="text-xs font-semibold">不同速度下 AC / NP 与重心位置 (mm)</div>
+          <div class="w-full" style="height:225px;"><canvas id="chNP" class="w-full h-full"></canvas></div>
+        </div>
+        <div class="space-y-1.5 min-w-0">
+          <div class="text-xs font-semibold">平飞配平升降舵 δe vs 速度</div>
+          <div class="w-full" style="height:225px;"><canvas id="chTrim" class="w-full h-full"></canvas></div>
+        </div>
+        <div class="space-y-1.5 min-w-0">
+          <div class="text-xs font-semibold">机动过载包线（瞬时 / 持续盘旋 G）</div>
+          <div class="w-full" style="height:225px;"><canvas id="chG" class="w-full h-full"></canvas></div>
+        </div>
+      </div>
+
+      <!-- Tab 4: Span Stall & 1.3m Notes -->
+      <div id="tab-span" class="tab-panel hidden p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div class="lg:col-span-6 space-y-1.5 min-w-0">
+          <div class="text-xs font-semibold">展向局部失速比 Cl(y) / Cl_max(y)（基准 vs 优化）</div>
+          <div class="w-full" style="height:245px;"><canvas id="chStall" class="w-full h-full"></canvas></div>
+        </div>
+        <div class="lg:col-span-6 space-y-2 text-xs min-w-0">
+          <div class="font-semibold">1.3 米翼展改型关键发现（3D VLM 直接检出）</div>
+          <div class="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--background)]">
+            <div class="font-bold text-[var(--success)]">方案 A：仅加长机翼至 1.3 m（AR=6.51，70mm 涵道，1.65 kg）</div>
+            <p class="text-[var(--muted-foreground)] mt-0.5">配平最大升阻比暴涨至 <b>10.72</b>（原 1.0m 为 9.22），70 涵道平飞最低电功率仅 <b>47.1 W</b>（11.0 m/s, α=10.5°），最远航程点 <b>13.5 m/s, α=6.1°（1.06 Wh/km）</b>！<br/>⚠ 必改配套：35° 后掠翼拉长使 NP 后移至 <b>529 mm</b>（黄金 CG <b>505 mm</b>），且尾容积骤降至 VH=0.194 / VV=0.037，须将平尾扩大 +14%、垂尾加 +15%（或主翼整体前移 38 mm），碳管主梁升至 Ø10 mm。</p>
+          </div>
+          <div class="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--background)]">
+            <div class="font-bold text-[var(--primary)]">方案 B：整机等比放大 1.29× 至 1.3 m（1:7.75 像真，90mm 涵道，2.80 kg）</div>
+            <p class="text-[var(--muted-foreground)] mt-0.5">尾容积完美保留（VH=0.282, VV=0.071），雷诺数 +29% 让配平最大滑翔升阻比升至 <b>9.64</b>（14.5 m/s, α=7.6°）；90 涵道最远航程 <b>15.5 m/s, α=6.4°（1.91 Wh/km）</b>，最长留空 <b>13.0 m/s, α=10.2°（99 W）</b>，极速冲到 <b>49.5 m/s (178 km/h)</b>！黄金重心 <b>596 mm</b>（NP=627 mm）。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. Exact Solved 1.3m Wingspan VLM Dataset (from aero_solver_1300.py)
+    // =========================================================================
+    const SPEEDS = [14, 18, 22, 26, 32, 40, 50, 60];
+    const ALPHAS = [-4, -2, 0, 2, 4, 6, 8, 10, 12, 14, 16, 18];
+
+    const CASES = {
+      stretch_base: {
+        variant: "stretch", opt: false, label: "1.3m 加长翼-基准", edf: "70mm", auw: 1.65,
+        S: 0.2596, MAC: 0.2084, AR: 6.51, VH: 0.194, VV: 0.037, hMult: 1.0,
+        defaultCG: 461, cgRange: [440, 560], Cm_de: -0.58,
+        x_AC: [497.0, 497.4, 497.6, 497.8, 497.9, 498.1, 498.2, 498.2],
+        x_NP: [521.8, 522.2, 522.4, 522.6, 522.7, 522.8, 522.9, 522.9],
+        de_trim: [-25.0, -16.99, -11.75, -8.72, -6.11, -4.27, -3.09, -2.45],
+        thrust: [15.75, 14.85, 13.9, 12.89, 11.29, 8.97, 5.78, 2.26],
+        n_inst: [1.95, 3.36, 5.18, 7.41, 11.52, 12.0, 12.0, 12.0],
+        n_sust: [1.95, 3.36, 5.18, 7.31, 7.99, 3.86, 1.0, 1.0],
+        roll_15: [158.1, 203.3, 248.4, 293.6, 361.3, 451.7, 564.6, 677.5],
+        CL28: [-0.127, 0.02, 0.168, 0.315, 0.461, 0.606, 0.749, 0.891, 1.016, 1.099, 1.126, 1.117],
+        CD28: [0.033, 0.0319, 0.0334, 0.0374, 0.044, 0.053, 0.0643, 0.0779, 0.0989, 0.1345, 0.1793, 0.2285],
+        LD28: [-3.86, 0.63, 5.02, 8.4, 10.47, 11.43, 11.65, 11.43, 10.28, 8.17, 6.28, 4.89],
+        Cm28: [0.033, -0.012, -0.056, -0.1, -0.143, -0.186, -0.227, -0.267, -0.295, -0.294, -0.262, -0.215],
+        y_frac: [0.032, 0.092, 0.213, 0.399, 0.5, 0.563, 0.673, 0.783, 0.893, 0.955, 0.972, 0.991],
+        cl12: [0.825, 0.872, 0.941, 1.002, 1.012, 1.008, 0.995, 0.932, 0.897, 0.813, 0.7, 0.655],
+        clm12:[1.157, 1.148, 1.127, 1.123, 1.097, 1.081, 1.049, 0.98, 0.944, 0.922, 0.912, 0.858],
+        eff_V: [10.5, 12.5, 13.5, 14.5, 15.5, 16.5, 17.5, 18.5, 19.5, 20.5, 21.5, 22.5, 23.5, 24.5, 25.5, 26.5, 27.5, 28.5, 29.5, 30.5, 31.5, 32.5, 33.5],
+        eff_LD:[4.01, 8.04, 7.5, 6.88, 6.63, 6.41, 6.16, 5.89, 5.61, 5.32, 5.04, 4.78, 4.52, 4.27, 4.04, 3.83, 3.63, 3.44, 3.26, 3.09, 2.94, 2.79, 2.66],
+        eff_Wh:[4.09, 1.65, 1.68, 1.76, 1.77, 1.79, 1.83, 1.88, 1.95, 2.03, 2.12, 2.22, 2.33, 2.45, 2.58, 2.71, 2.85, 2.99, 3.15, 3.3, 3.47, 3.64, 3.81],
+        eff_PW:[154.6, 74.1, 81.7, 91.7, 98.7, 106.1, 115.0, 125.2, 136.8, 149.8, 164.2, 180.0, 197.3, 216.1, 236.5, 258.4, 281.9, 307.1, 334.1, 362.7, 393.2, 425.5, 459.8],
+        optGlide: { V: 12.0, a: 9.5, LD: 8.18 }, optRange: { V: 12.5, a: 8.5, Wh: 1.65 }, optEndur: { V: 12.0, a: 9.5, W: 71.9 }
+      },
+      stretch_opt: {
+        variant: "stretch", opt: true, label: "1.3m 加长翼-优化", edf: "70mm", auw: 1.65,
+        S: 0.2596, MAC: 0.2084, AR: 6.51, VH: 0.243, VV: 0.037, hMult: 1.14,
+        defaultCG: 505, cgRange: [440, 560], Cm_de: -0.68,
+        x_AC: [497.0, 497.4, 497.6, 497.8, 497.9, 498.1, 498.2, 498.2],
+        x_NP: [528.2, 528.6, 528.8, 529.0, 529.1, 529.3, 529.3, 529.4],
+        de_trim: [-5.07, -2.04, -0.44, 0.49, 1.3, 1.88, 2.25, 2.46],
+        thrust: [15.75, 14.85, 13.9, 12.89, 11.29, 8.97, 5.78, 2.26],
+        n_inst: [2.07, 3.57, 5.49, 7.85, 12.0, 12.0, 12.0, 12.0],
+        n_sust: [2.07, 3.57, 5.49, 7.84, 8.69, 5.83, 1.0, 1.0],
+        roll_15: [157.5, 202.5, 247.5, 292.5, 360.0, 450.0, 562.5, 675.0],
+        CL28: [-0.153, -0.004, 0.147, 0.296, 0.445, 0.593, 0.739, 0.884, 1.024, 1.135, 1.189, 1.189],
+        CD28: [0.0307, 0.0291, 0.0301, 0.0337, 0.0398, 0.0483, 0.0592, 0.0723, 0.0878, 0.1156, 0.1579, 0.207],
+        LD28: [-4.99, -0.12, 4.88, 8.8, 11.2, 12.29, 12.5, 12.23, 11.67, 9.82, 7.53, 5.74],
+        Cm28: [0.039, 0.022, 0.004, -0.013, -0.03, -0.047, -0.064, -0.08, -0.095, -0.101, -0.088, -0.059],
+        y_frac: [0.032, 0.092, 0.213, 0.399, 0.5, 0.563, 0.673, 0.783, 0.893, 0.955, 0.972, 0.991],
+        cl12: [0.844, 0.892, 0.955, 1.001, 1.012, 1.014, 0.998, 0.955, 0.881, 0.772, 0.65, 0.575],
+        clm12:[1.157, 1.151, 1.133, 1.133, 1.11, 1.15, 1.121, 1.055, 1.021, 0.945, 0.936, 0.89],
+        eff_V: [10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0, 20.0, 21.0, 22.0, 23.0, 24.0, 25.0, 26.0, 27.0, 28.0, 29.0, 30.0, 31.0, 32.0, 33.0, 34.0],
+        eff_LD:[5.46, 10.47, 10.71, 10.66, 10.41, 10.01, 9.52, 8.99, 8.44, 7.91, 7.39, 6.9, 6.45, 6.02, 5.63, 5.26, 4.92, 4.61, 4.33, 4.07, 3.83, 3.61, 3.41, 3.23, 3.06],
+        eff_Wh:[2.85, 1.19, 1.1, 1.07, 1.06, 1.08, 1.11, 1.16, 1.22, 1.29, 1.37, 1.46, 1.56, 1.66, 1.77, 1.89, 2.02, 2.15, 2.28, 2.42, 2.57, 2.72, 2.88, 3.04, 3.21],
+        eff_PW:[102.6, 47.1, 47.7, 49.9, 53.5, 58.2, 64.1, 71.1, 79.3, 88.5, 99.0, 110.6, 123.4, 137.5, 153.1, 170.2, 188.7, 208.6, 230.1, 253.1, 277.7, 303.8, 331.6, 361.2, 392.4],
+        optGlide: { V: 12.5, a: 7.5, LD: 10.72 }, optRange: { V: 13.5, a: 6.1, Wh: 1.06 }, optEndur: { V: 11.0, a: 10.5, W: 47.1 }
+      },
+      scale_base: {
+        variant: "scale", opt: false, label: "1.3m 等比放大-基准", edf: "90mm", auw: 2.80,
+        S: 0.3347, MAC: 0.2688, AR: 5.05, VH: 0.282, VV: 0.071, hMult: 1.0,
+        defaultCG: 497, cgRange: [480, 645], Cm_de: -0.78,
+        x_AC: [583.4, 583.8, 584.0, 584.1, 584.3, 584.4, 584.5, 584.6],
+        x_NP: [626.3, 626.7, 626.8, 626.9, 627.0, 627.0, 627.0, 627.0],
+        de_trim: [-25.0, -23.97, -15.89, -11.3, -7.38, -4.63, -2.87, -1.91],
+        thrust: [31.29, 29.76, 28.16, 26.47, 23.79, 19.94, 14.67, 8.91],
+        n_inst: [1.56, 2.69, 4.13, 5.88, 9.1, 12.0, 12.0, 12.0],
+        n_sust: [1.56, 2.68, 4.12, 5.88, 7.93, 7.18, 1.0, 1.0],
+        roll_15: [144.2, 185.4, 226.6, 267.8, 329.6, 412.1, 515.1, 618.1],
+        CL28: [-0.126, 0.016, 0.157, 0.299, 0.44, 0.579, 0.717, 0.852, 0.984, 1.092, 1.155, 1.175],
+        CD28: [0.037, 0.0358, 0.0375, 0.042, 0.0493, 0.0593, 0.0719, 0.0869, 0.1048, 0.1331, 0.1728, 0.2189],
+        LD28: [-3.41, 0.44, 4.2, 7.12, 8.92, 9.77, 9.97, 9.8, 9.39, 8.21, 6.68, 5.37],
+        Cm28: [0.063, -0.005, -0.074, -0.143, -0.211, -0.279, -0.345, -0.41, -0.471, -0.516, -0.529, -0.518],
+        y_frac: [0.042, 0.119, 0.248, 0.433, 0.535, 0.594, 0.695, 0.797, 0.898, 0.955, 0.972, 0.991],
+        cl12: [0.792, 0.841, 0.905, 0.973, 0.995, 0.992, 0.983, 0.941, 0.869, 0.75, 0.634, 0.584],
+        clm12:[1.193, 1.182, 1.16, 1.156, 1.131, 1.115, 1.086, 1.02, 0.985, 0.965, 0.955, 0.895],
+        eff_V: [12.0, 16.0, 17.0, 18.0, 19.0, 20.0, 21.0, 22.0, 23.0, 24.0, 25.0, 26.0, 27.0, 28.0, 29.0, 30.0, 31.0, 32.0, 33.0, 34.0],
+        eff_LD:[4.75, 6.6, 6.11, 5.74, 5.62, 5.46, 5.28, 5.09, 4.89, 4.68, 4.48, 4.28, 4.09, 3.9, 3.73, 3.56, 3.39, 3.24, 3.1, 2.96],
+        eff_Wh:[5.5, 3.15, 3.26, 3.35, 3.35, 3.39, 3.45, 3.54, 3.64, 3.77, 3.9, 4.06, 4.22, 4.4, 4.58, 4.78, 4.99, 5.21, 5.44, 5.67],
+        eff_PW:[237.7, 181.6, 199.5, 216.9, 229.2, 243.9, 260.9, 280.1, 301.6, 325.3, 351.3, 379.6, 410.2, 443.2, 478.6, 516.5, 557.0, 600.1, 645.9, 694.3],
+        optGlide: { V: 15.5, a: 7.9, LD: 6.82 }, optRange: { V: 15.5, a: 7.9, Wh: 3.12 }, optEndur: { V: 15.5, a: 7.9, W: 174.2 }
+      },
+      scale_opt: {
+        variant: "scale", opt: true, label: "1.3m 等比放大-优化", edf: "90mm", auw: 2.80,
+        S: 0.3347, MAC: 0.2688, AR: 5.05, VH: 0.282, VV: 0.071, hMult: 1.0,
+        defaultCG: 596, cgRange: [480, 645], Cm_de: -0.78,
+        x_AC: [583.4, 583.8, 584.0, 584.1, 584.3, 584.4, 584.5, 584.6],
+        x_NP: [626.3, 626.7, 626.9, 627.0, 627.2, 627.3, 627.3, 627.4],
+        de_trim: [-6.79, -3.14, -1.27, -0.18, 0.76, 1.43, 1.86, 2.09],
+        thrust: [31.29, 29.76, 28.16, 26.47, 23.79, 19.94, 14.67, 8.91],
+        n_inst: [1.62, 2.79, 4.28, 6.09, 9.4, 12.0, 12.0, 12.0],
+        n_sust: [1.62, 2.78, 4.27, 6.08, 8.54, 8.11, 1.0, 1.0],
+        roll_15: [144.0, 185.1, 226.2, 267.4, 329.1, 411.4, 514.2, 617.0],
+        CL28: [-0.141, 0.002, 0.143, 0.285, 0.426, 0.566, 0.704, 0.84, 0.974, 1.095, 1.183, 1.216],
+        CD28: [0.0334, 0.0319, 0.0331, 0.0371, 0.0437, 0.0531, 0.0649, 0.0792, 0.0957, 0.1172, 0.152, 0.1965],
+        LD28: [-4.21, 0.05, 4.33, 7.69, 9.73, 10.65, 10.83, 10.6, 10.17, 9.35, 7.79, 6.19],
+        Cm28: [0.037, 0.021, 0.005, -0.011, -0.028, -0.044, -0.059, -0.075, -0.09, -0.102, -0.107, -0.098],
+        y_frac: [0.042, 0.119, 0.248, 0.433, 0.535, 0.594, 0.695, 0.797, 0.898, 0.955, 0.972, 0.991],
+        cl12: [0.81, 0.859, 0.916, 0.969, 0.994, 0.982, 0.968, 0.927, 0.826, 0.726, 0.601, 0.505],
+        clm12:[1.194, 1.185, 1.167, 1.168, 1.145, 1.186, 1.159, 1.095, 1.063, 0.989, 0.98, 0.929],
+        eff_V: [11.5, 12.5, 13.5, 14.5, 15.5, 16.5, 17.5, 18.5, 19.5, 20.5, 21.5, 22.5, 23.5, 24.5, 25.5, 26.5, 27.5, 28.5, 29.5, 30.5, 31.5, 32.5, 33.5],
+        eff_LD:[7.16, 9.27, 9.56, 9.64, 9.56, 9.34, 9.03, 8.66, 8.26, 7.84, 7.42, 7.01, 6.61, 6.24, 5.88, 5.55, 5.23, 4.93, 4.66, 4.4, 4.16, 3.94, 3.74],
+        eff_Wh:[3.21, 2.21, 2.04, 1.95, 1.91, 1.91, 1.94, 1.99, 2.07, 2.16, 2.26, 2.38, 2.5, 2.64, 2.79, 2.95, 3.12, 3.3, 3.49, 3.68, 3.89, 4.1, 4.32],
+        eff_PW:[133.1, 99.4, 99.4, 101.9, 106.8, 113.6, 122.3, 132.9, 145.1, 159.1, 174.9, 192.5, 211.9, 233.2, 256.3, 281.5, 308.9, 338.6, 370.5, 404.6, 441.0, 479.6, 520.7],
+        optGlide: { V: 14.5, a: 7.6, LD: 9.64 }, optRange: { V: 15.5, a: 6.4, Wh: 1.91 }, optEndur: { V: 13.0, a: 10.2, W: 99.0 }
+      }
+    };
+
+    const state = {
+      variant: "stretch",
+      opt: true,
+      V: 13.5, alpha: 6.1, cg: 505, de: -5.6, df: 0, da: 0,
+      showFlow: true, showMarkers: true, activeTab: "eff",
+      camYaw: -0.60, camPitch: 0.36, camZoom: 0.96, animT: 0
+    };
+
+    const getKey = (v = state.variant, o = state.opt) => `${v}_${o ? "opt" : "base"}`;
+    function lerpArr(xs, ys, x) {
+      if (x <= xs[0]) return ys[0];
+      if (x >= xs[xs.length - 1]) return ys[ys.length - 1];
+      for (let i = 0; i < xs.length - 1; i++) {
+        if (x >= xs[i] && x <= xs[i + 1]) return ys[i] + ((x - xs[i]) / (xs[i + 1] - xs[i])) * (ys[i + 1] - ys[i]);
+      }
+      return ys[ys.length - 1];
+    }
+
+    function evalLive(keyOverride) {
+      const cfg = CASES[keyOverride || getKey()];
+      const V = state.V, a = state.alpha, cg = state.cg, de = state.de, df = state.df, da = state.da;
+      const xNP = lerpArr(SPEEDS, cfg.x_NP, V);
+      const xAC = lerpArr(SPEEDS, cfg.x_AC, V);
+      const SM = (xNP - cg) / (cfg.MAC * 1000) * 100;
+      const reMod = 0.96 + 0.04 * Math.min(1, Math.max(0, (V - 14) / 22));
+      const CL = lerpArr(ALPHAS, cfg.CL28, a) * reMod + 0.013 * df * (1 - 0.3 * Math.max(0, (a - 9) / 9)) + 0.004 * de;
+      const CD = lerpArr(ALPHAS, cfg.CD28, a) * (1.03 - 0.04 * Math.min(1, (V - 14) / 36))
+               + 0.00055 * Math.pow(Math.abs(df), 1.35) + 0.00018 * Math.pow(Math.abs(de), 1.4);
+      const LD = CL / Math.max(CD, 0.005);
+      const cmRef = lerpArr(ALPHAS, cfg.Cm28, a);
+      const dCm_cg = CL * ((cg - cfg.defaultCG) / (cfg.MAC * 1000));
+      const dCm_de = cfg.Cm_de * (de * Math.PI / 180);
+      const dCm_df = -0.0024 * df;
+      const Cm = cmRef + dCm_cg + dCm_de + dCm_df;
+      const de_req = -(cmRef + dCm_cg + dCm_df) / (cfg.Cm_de * Math.PI / 180);
+
+      const q = 0.5 * 1.225 * V * V;
+      const liftN = q * cfg.S * CL;
+      const dragN = q * cfg.S * CD;
+      const thrustN = lerpArr(SPEEDS, cfg.thrust, V);
+      const gLoad = liftN / (cfg.auw * 9.80665);
+      const rollRate = lerpArr(SPEEDS, cfg.roll_15, V) * (da / 15);
+
+      const A_exit = Math.PI * Math.pow(cfg.edf === "90mm" ? 0.0375 : 0.029, 2);
+      const Vj = 0.5 * (V + Math.sqrt(V * V + 4 * dragN / (1.225 * A_exit)));
+      const etaSys = 0.64 * (2 * V) / (V + Vj);
+      const P_elec = (dragN * V) / Math.max(etaSys, 0.08);
+      const Wh_km = (P_elec / 3600) * (1000 / Math.max(V, 1));
+
+      const scaleA = Math.max(-0.35, (a + 2.0) / 14.0);
+      const reStall = 0.95 + 0.07 * Math.min(1, Math.max(0, (V - 14) / 26));
+      const strips = cfg.y_frac.map((yf, idx) => {
+        let cl = cfg.cl12[idx] * scaleA;
+        if (yf >= 0.12 && yf <= 0.50) cl += 0.017 * df;
+        if (yf >= 0.51 && yf <= 0.95) cl += 0.014 * da;
+        const clm = cfg.clm12[idx] * reStall + ((yf >= 0.12 && yf <= 0.50) ? 0.018 * df : 0);
+        return { yf, cl, clm, ratio: cl / Math.max(clm, 0.35) };
+      });
+      let maxRatio = -9, peakYf = 0.5;
+      strips.forEach(s => { if (s.ratio > maxRatio) { maxRatio = s.ratio; peakYf = s.yf; } });
+      return { cfg, xNP, xAC, SM, CL, CD, LD, Cm, de_req, liftN, dragN, thrustN, gLoad, rollRate, P_elec, Wh_km, strips, maxRatio, peakYf };
+    }
+
+    function getTheme() {
+      const cs = getComputedStyle(document.documentElement);
+      const g = (v, fb) => cs.getPropertyValue(v).trim() || fb;
+      const isLight = document.documentElement.classList.contains("light") || g("--background", "#0f172a").startsWith("#f");
+      return {
+        isLight,
+        fg: g("--foreground", isLight ? "#0f172a" : "#f1f5f9"),
+        muted: g("--muted-foreground", isLight ? "#64748b" : "#94a3b8"),
+        border: g("--border", isLight ? "#cbd5e1" : "#334155"),
+        primary: g("--primary", "#3b82f6"),
+        success: g("--success", "#10b981"),
+        warning: g("--warning", "#f59e0b"),
+        error: g("--error", "#ef4444")
+      };
+    }
+
+    function heatColor(r) {
+      const t = Math.max(0, Math.min(1.15, r)) / 1.05;
+      const stops = [[0,[37,99,235]],[0.32,[6,182,212]],[0.58,[16,185,129]],[0.80,[245,158,11]],[0.95,[239,68,68]],[1.10,[220,38,38]]];
+      for (let i = 0; i < stops.length - 1; i++) {
+        if (t <= stops[i+1][0]) {
+          const u = (t - stops[i][0]) / (stops[i+1][0] - stops[i][0]);
+          return [0,1,2].map(k => Math.round(stops[i][1][k] + u * (stops[i+1][1][k] - stops[i][1][k])));
+        }
+      }
+      return [220, 38, 38];
+    }
+
+    // =========================================================================
+    // 2. Dynamic Morphing 3D Geometry for BOTH 1.3m Variants!
+    // =========================================================================
+    const BASE_FUSE = [[0,38.5,42,0],[30,50,54,0.5],[90,59.5,64,1.2],[180,66.5,71.5,1.8],[300,69,74,2],[430,68.5,73,1.5],[560,63.5,67.5,0.2],[690,54,56,-1.4],[795,43.5,44.5,-2.4],[875,35.5,36,-3]];
+    const BASE_CAN = [[152,14,62,74],[200,35,62,108],[280,39,62,121],[365,33,62,108],[450,19,60.5,84.5],[495,9,59,72]];
+
+    function buildPolys1300(aero) {
+      const cfg = aero.cfg;
+      const isScale = cfg.variant === "scale";
+      const sb = isScale ? (1300 / 1008) : 1.0;
+      const cx = isScale ? 580 : 495, cz = 18 * sb;
+      const pt = (x, y, z) => [x - cx, y, z - cz];
+      const polys = [];
+
+      // Fuselage
+      const nSeg = 14;
+      for (let i = 0; i < BASE_FUSE.length - 1; i++) {
+        const s0 = BASE_FUSE[i].map(v => v * sb), s1 = BASE_FUSE[i+1].map(v => v * sb);
+        for (let k = 0; k < nSeg; k++) {
+          const a0 = 2 * Math.PI * k / nSeg, a1 = 2 * Math.PI * (k + 1) / nSeg;
+          polys.push({
+            pts: [
+              pt(s0[0], s0[1]*Math.cos(a0), s0[3]+s0[2]*Math.sin(a0)),
+              pt(s1[0], s1[1]*Math.cos(a0), s1[3]+s1[2]*Math.sin(a0)),
+              pt(s1[0], s1[1]*Math.cos(a1), s1[3]+s1[2]*Math.sin(a1)),
+              pt(s0[0], s0[1]*Math.cos(a1), s0[3]+s0[2]*Math.sin(a1))
+            ],
+            rgb: [184, 196, 212], kind: "fuse"
+          });
+        }
+      }
+      // Canopy
+      const nCan = 10;
+      for (let i = 0; i < BASE_CAN.length - 1; i++) {
+        const c0 = BASE_CAN[i].map(v => v * sb), c1 = BASE_CAN[i+1].map(v => v * sb);
+        for (let k = 0; k < nCan; k++) {
+          const t0 = Math.PI * k / nCan, t1 = Math.PI * (k + 1) / nCan;
+          polys.push({
+            pts: [
+              pt(c0[0], c0[1]*Math.cos(t0), c0[2]+(c0[3]-c0[2])*Math.sin(t0)),
+              pt(c1[0], c1[1]*Math.cos(t0), c1[2]+(c1[3]-c1[2])*Math.sin(t0)),
+              pt(c1[0], c1[1]*Math.cos(t1), c1[2]+(c1[3]-c1[2])*Math.sin(t1)),
+              pt(c0[0], c0[1]*Math.cos(t1), c0[2]+(c0[3]-c0[2])*Math.sin(t1))
+            ],
+            rgb: [30, 58, 95], kind: "canopy"
+          });
+        }
+      }
+
+      // 1300 mm Wingspan Main Wings!
+      const yTipStart = 626, yTipEnd = 650;
+      const cRoot = 270 * sb, cTip = 136 * sb, xqcRoot = 298 * sb, zRoot = -4 * sb;
+      const wingSec = (yAbs) => {
+        const f = Math.min(yAbs / yTipStart, 1);
+        const chord = yAbs <= yTipStart ? (cRoot + (cTip - cRoot) * f) : cTip * Math.sqrt(Math.max(0.22, 1 - 0.8 * Math.pow((yAbs - yTipStart) / 24, 2)));
+        const xqc = xqcRoot + Math.min(yAbs, yTipStart) * Math.tan(35 * Math.PI / 180) + Math.max(0, yAbs - yTipStart) * 0.38;
+        return { xle: xqc - 0.25 * chord, zle: zRoot + yAbs * Math.tan(-2 * Math.PI / 180), chord };
+      };
+      const yKnots = [60*sb, 130, 210, 290, 340, 415, 490, 560, 616, 650];
+      const xKnots = [0, 0.37, 0.74, 1.0];
+      const getR = (yAbs, side) => {
+        const yf = yAbs / 650;
+        let best = aero.strips[0];
+        for (const s of aero.strips) if (Math.abs(s.yf - yf) < Math.abs(best.yf - yf)) best = s;
+        let r = best.ratio;
+        if (side < 0 && yf >= 0.51) r -= (0.028 * state.da) / Math.max(best.clm, 0.5);
+        return r;
+      };
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < yKnots.length - 1; i++) {
+          const y0 = yKnots[i], y1 = yKnots[i+1], ym = 0.5 * (y0 + y1);
+          const s0 = wingSec(y0), s1 = wingSec(y1);
+          const rSpan = getR(ym, side);
+          for (let j = 0; j < xKnots.length - 1; j++) {
+            const f0 = xKnots[j], f1 = xKnots[j+1], isCtrl = (j === 2);
+            let dDeg = 0;
+            if (isCtrl && ym >= 80*sb && ym <= 325) dDeg = state.df;
+            else if (isCtrl && ym > 325 && ym <= 620) dDeg = side > 0 ? state.da : -state.da;
+            const dr = dDeg * Math.PI / 180;
+            const dz0 = isCtrl ? -Math.sin(dr)*(f1-f0)*s0.chord : 0, dz1 = isCtrl ? -Math.sin(dr)*(f1-f0)*s1.chord : 0;
+            const p0 = pt(s0.xle+f0*s0.chord, side*y0, s0.zle);
+            const p1 = pt(s1.xle+f0*s1.chord, side*y1, s1.zle);
+            const p2 = pt(s1.xle+f1*s1.chord, side*y1, s1.zle+dz1);
+            const p3 = pt(s0.xle+f1*s0.chord, side*y0, s0.zle+dz0);
+            const cw = j === 0 ? 1.07 : (j === 1 ? 0.96 : 0.78);
+            const rgb = isCtrl && Math.abs(dDeg) > 0.8 ? [59, 130, 246] : heatColor(rSpan * cw);
+            polys.push({ pts: side > 0 ? [p0,p1,p2,p3] : [p1,p0,p3,p2], rgb, kind: isCtrl ? "ctrl" : "wing" });
+          }
+        }
+        // 2 Wing fences
+        for (const [yf, h] of [[275, 15*sb], [455, 12*sb]]) {
+          const sf = wingSec(yf);
+          polys.push({
+            pts: [pt(sf.xle+0.04*sf.chord, side*yf, sf.zle), pt(sf.xle+0.70*sf.chord, side*yf, sf.zle),
+                  pt(sf.xle+0.70*sf.chord, side*yf, sf.zle+h), pt(sf.xle+0.04*sf.chord, side*yf, sf.zle+h*0.65)],
+            rgb: [100,116,139], kind: "fence"
+          });
+        }
+      }
+
+      // Vertical Tail
+      const vSec = z => { const f = Math.max(0, Math.min(1, (z - 35*sb)/(221*sb))); return { xle: (595+307*f)*sb, ch: (275-167*f)*sb }; };
+      const zK = [42, 105, 174, 240, 270].map(v => v * sb);
+      for (let i = 0; i < zK.length - 1; i++) {
+        const v0 = vSec(zK[i]), v1 = vSec(zK[i+1]);
+        polys.push({ pts: [pt(v0.xle,0,zK[i]), pt(v1.xle,0,zK[i+1]), pt(v1.xle+0.74*v1.ch,0,zK[i+1]), pt(v0.xle+0.74*v0.ch,0,zK[i])], rgb: [176,190,208], kind: "vt" });
+        polys.push({ pts: [pt(v0.xle+0.74*v0.ch,0,zK[i]), pt(v1.xle+0.74*v1.ch,0,zK[i+1]), pt(v1.xle+v1.ch,0,zK[i+1]), pt(v0.xle+v0.ch,0,zK[i])], rgb: [120,148,185], kind: "ctrl" });
+      }
+
+      // High-Mounted H-Tail (expands +14% on stretch_opt!)
+      const hm = cfg.hMult;
+      const hTip = 158 * sb * hm;
+      const hSec = y => {
+        const f = Math.min(y / (148 * sb * hm), 1);
+        const ch = (124 - 60 * f) * sb * (isScale ? 1 : (0.5 + 0.5 * hm));
+        return { xle: 780 * sb + y * Math.tan(40 * Math.PI / 180), ch };
+      };
+      const yhK = [8*sb, hTip*0.35, hTip*0.7, hTip*0.92, hTip];
+      const deR = state.de * Math.PI / 180;
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < yhK.length - 1; i++) {
+          const y0 = yhK[i], y1 = yhK[i+1], h0 = hSec(y0), h1 = hSec(y1), zh = 174 * sb;
+          polys.push({ pts: side > 0
+            ? [pt(h0.xle,side*y0,zh), pt(h1.xle,side*y1,zh), pt(h1.xle+0.65*h1.ch,side*y1,zh), pt(h0.xle+0.65*h0.ch,side*y0,zh)]
+            : [pt(h1.xle,side*y1,zh), pt(h0.xle,side*y0,zh), pt(h0.xle+0.65*h0.ch,side*y0,zh), pt(h1.xle+0.65*h1.ch,side*y1,zh)],
+            rgb: [165,180,200], kind: "ht" });
+          const c0 = 0.35*h0.ch, c1 = 0.35*h1.ch;
+          const e0 = pt(h0.xle+0.65*h0.ch,side*y0,zh), e1 = pt(h1.xle+0.65*h1.ch,side*y1,zh);
+          const e2 = pt(h1.xle+0.65*h1.ch+c1*Math.cos(deR),side*y1,zh-c1*Math.sin(deR));
+          const e3 = pt(h0.xle+0.65*h0.ch+c0*Math.cos(deR),side*y0,zh-c0*Math.sin(deR));
+          polys.push({ pts: side > 0 ? [e0,e1,e2,e3] : [e1,e0,e3,e2], rgb: Math.abs(state.de) > 18 ? [239,68,68] : [59,130,246], kind: "ctrl" });
+        }
+      }
+      return { polys, sb, cx, cz };
+    }
+
+    const c3d = document.getElementById("canvas3d");
+    const ctx3d = c3d.getContext("2d");
+
+    function proj3D(p, w, h, aRad, bRad, sb) {
+      let [x, y, z] = p;
+      const cb = Math.cos(bRad), sbn = Math.sin(bRad);
+      const y1 = y*cb - z*sbn, z1 = y*sbn + z*cb;
+      const ca = Math.cos(aRad), sa = Math.sin(aRad);
+      const x2 = x*ca + z1*sa, z2 = -x*sa + z1*ca;
+      const cy = Math.cos(state.camYaw), sy = Math.sin(state.camYaw);
+      const x3 = x2*cy - y1*sy, y3 = x2*sy + y1*cy;
+      const cp = Math.cos(state.camPitch), sp = Math.sin(state.camPitch);
+      const y4 = y3*cp - z2*sp, z4 = y3*sp + z2*cp;
+      const fov = 1750;
+      const sc = (Math.min(w, h) * 0.68 * state.camZoom) / Math.max(fov + y4, 250);
+      return { sx: w * 0.5 + x3 * sc, sy: h * 0.52 - z4 * sc, depth: y4 };
+    }
+
+    function draw3D(aero) {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = c3d.clientWidth, h = c3d.clientHeight;
+      if (c3d.width !== Math.round(w*dpr) || c3d.height !== Math.round(h*dpr)) { c3d.width = Math.round(w*dpr); c3d.height = Math.round(h*dpr); }
+      ctx3d.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const th = getTheme();
+      const grad = ctx3d.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, th.isLight ? "#ecfeff" : "#0a1220");
+      grad.addColorStop(1, th.isLight ? "#f8fafc" : "#111c2f");
+      ctx3d.fillStyle = grad; ctx3d.fillRect(0, 0, w, h);
+
+      ctx3d.fillStyle = th.muted;
+      ctx3d.font = "600 12px system-ui, sans-serif";
+      ctx3d.fillText(`翼展 1300 mm | ${aero.cfg.label} | V=${state.V.toFixed(1)} m/s | α=${state.alpha.toFixed(1)}°`, 12, 22);
+
+      const { polys, sb, cx, cz } = buildPolys1300(aero);
+      const aRad = state.alpha * Math.PI / 180, bRad = (state.da * 0.9) * Math.PI / 180;
+      const P = p => proj3D(p, w, h, aRad, bRad, sb);
+      const light = [-0.45, -0.35, 0.82];
+      const list = polys.map(poly => {
+        const pts2 = poly.pts.map(P);
+        const avgD = pts2.reduce((s, q) => s + q.depth, 0) / pts2.length;
+        const a = poly.pts[0], b = poly.pts[1], c = poly.pts[2];
+        let nx = (b[1]-a[1])*(c[2]-a[2])-(b[2]-a[2])*(c[1]-a[1]);
+        let ny = (b[2]-a[2])*(c[0]-a[0])-(b[0]-a[0])*(c[2]-a[2]);
+        let nz = (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        const shade = 0.56 + 0.44 * Math.abs((nx*light[0]+ny*light[1]+nz*light[2])/nl);
+        return { pts2, avgD, rgb: poly.rgb, kind: poly.kind, shade };
+      });
+      list.sort((a, b) => b.avgD - a.avgD);
+      for (const p of list) {
+        ctx3d.beginPath();
+        ctx3d.moveTo(p.pts2[0].sx, p.pts2[0].sy);
+        for (let i = 1; i < p.pts2.length; i++) ctx3d.lineTo(p.pts2[i].sx, p.pts2[i].sy);
+        ctx3d.closePath();
+        ctx3d.fillStyle = `rgb(${Math.min(255,Math.round(p.rgb[0]*p.shade))},${Math.min(255,Math.round(p.rgb[1]*p.shade))},${Math.min(255,Math.round(p.rgb[2]*p.shade))})`;
+        ctx3d.fill();
+        ctx3d.strokeStyle = "rgba(15,23,42,0.16)"; ctx3d.lineWidth = 0.6; ctx3d.stroke();
+      }
+
+      if (state.showFlow) {
+        const dw = Math.max(-0.06, Math.min(0.28, aero.CL * 0.15));
+        for (const sy of [-540, -360, -180, 0, 180, 360, 540]) {
+          ctx3d.beginPath();
+          for (let k = 0; k <= 24; k++) {
+            const u = k / 24, xw = -160*sb + u * (1400 * sb);
+            const xW = 298*sb + Math.abs(sy) * 0.7;
+            let zw = (sy === 0 ? 95*sb : 22*sb) + (xw < xW ? 14*Math.exp(-Math.pow((xw-xW)/180,2)) : -dw*(xw-xW)*0.6);
+            const sp = P([xw - cx, sy, zw - cz]);
+            if (k === 0) ctx3d.moveTo(sp.sx, sp.sy); else ctx3d.lineTo(sp.sx, sp.sy);
+          }
+          ctx3d.strokeStyle = th.isLight ? "rgba(6,182,212,0.34)" : "rgba(34,211,238,0.34)";
+          ctx3d.lineWidth = 1.3; ctx3d.stroke();
+          const ph = ((state.animT * (state.V / 22) + (sy + 650) * 0.0014) % 1 + 1) % 1;
+          const xw = -160*sb + ph * (1400 * sb), xW = 298*sb + Math.abs(sy) * 0.7;
+          const zw = (sy === 0 ? 95*sb : 22*sb) + (xw < xW ? 14*Math.exp(-Math.pow((xw-xW)/180,2)) : -dw*(xw-xW)*0.6);
+          const pp = P([xw - cx, sy, zw - cz]);
+          ctx3d.beginPath(); ctx3d.arc(pp.sx, pp.sy, 2.4, 0, Math.PI*2);
+          ctx3d.fillStyle = th.isLight ? "#0284c7" : "#38bdf8"; ctx3d.fill();
+        }
+        // Tip vortices at y = ±650 mm
+        const vAmp = Math.max(5, Math.min(28, Math.abs(aero.CL) * 20));
+        for (const side of [-1, 1]) {
+          ctx3d.beginPath();
+          for (let k = 0; k <= 32; k++) {
+            const u = k / 32, xw = (298*sb + 650*0.7) + u * 450;
+            const tht = side * (u * 14 - state.animT * state.V * 0.35);
+            const rad = vAmp * (0.25 + 0.75 * u);
+            const sp = P([xw - cx, side*650 + rad*Math.cos(tht), -26 + rad*Math.sin(tht) - dw*u*120 - cz]);
+            if (k === 0) ctx3d.moveTo(sp.sx, sp.sy); else ctx3d.lineTo(sp.sx, sp.sy);
+          }
+          ctx3d.strokeStyle = aero.maxRatio > 0.96 ? "rgba(239,68,68,0.8)" : "rgba(16,185,129,0.65)";
+          ctx3d.lineWidth = 1.8; ctx3d.stroke();
+        }
+      }
+
+      if (state.showMarkers) {
+        const pCG = P([state.cg - cx, 0, 28*sb - cz]);
+        const pAC = P([aero.xAC - cx, 0, 28*sb - cz]);
+        const pNP = P([aero.xNP - cx, 0, 28*sb - cz]);
+        ctx3d.beginPath(); ctx3d.moveTo(pCG.sx, pCG.sy); ctx3d.lineTo(pNP.sx, pNP.sy);
+        ctx3d.strokeStyle = aero.SM < 5 ? th.error : (aero.SM > 22 ? th.warning : th.success);
+        ctx3d.lineWidth = 3; ctx3d.stroke();
+        const mk = (pt2, col, txt, dy, dia) => {
+          ctx3d.save(); ctx3d.fillStyle = col; ctx3d.strokeStyle = "#fff"; ctx3d.lineWidth = 1.5;
+          if (dia) { ctx3d.translate(pt2.sx, pt2.sy); ctx3d.rotate(Math.PI/4); ctx3d.fillRect(-5,-5,10,10); ctx3d.strokeRect(-5,-5,10,10); }
+          else { ctx3d.beginPath(); ctx3d.arc(pt2.sx, pt2.sy, 6, 0, Math.PI*2); ctx3d.fill(); ctx3d.stroke(); }
+          ctx3d.restore();
+          ctx3d.font = "700 12px ui-monospace, monospace";
+          const tw = ctx3d.measureText(txt).width;
+          ctx3d.fillStyle = th.isLight ? "rgba(255,255,255,0.92)" : "rgba(15,23,42,0.9)";
+          ctx3d.strokeStyle = col; ctx3d.lineWidth = 1.1;
+          ctx3d.beginPath(); ctx3d.roundRect(pt2.sx - tw/2 - 5, pt2.sy + dy - 11, tw + 10, 18, 4); ctx3d.fill(); ctx3d.stroke();
+          ctx3d.fillStyle = th.fg; ctx3d.fillText(txt, pt2.sx - tw/2, pt2.sy + dy + 2);
+        };
+        mk(pCG, "#f59e0b", `CG ${state.cg}`, -22, false);
+        mk(pAC, "#06b6d4", `AC ${aero.xAC.toFixed(0)}`, 24, true);
+        mk(pNP, "#10b981", `NP ${aero.xNP.toFixed(0)}`, -42, true);
+      }
+    }
+
+    // =========================================================================
+    // 3. 2D Engineering Charts
+    // =========================================================================
+    function prepC(id) {
+      const c = document.getElementById(id);
+      if (!c || c.clientWidth === 0) return null;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = c.clientWidth, h = c.clientHeight;
+      if (c.width !== Math.round(w*dpr) || c.height !== Math.round(h*dpr)) { c.width = Math.round(w*dpr); c.height = Math.round(h*dpr); }
+      const ctx = c.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return { ctx, w, h };
+    }
+
+    function drawChart(id, opts) {
+      const p = prepC(id); if (!p) return;
+      const { ctx, w, h } = p, th = getTheme();
+      const pad = { l: 44, r: 12, t: 18, b: 28 }, pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+      ctx.clearRect(0, 0, w, h);
+      const [xmin, xmax] = opts.xlim, [ymin, ymax] = opts.ylim;
+      const sx = x => pad.l + ((x - xmin) / (xmax - xmin)) * pw;
+      const sy = y => pad.t + ph - ((y - ymin) / (ymax - ymin)) * ph;
+
+      ctx.strokeStyle = th.border; ctx.lineWidth = 0.7; ctx.font = "12px ui-monospace, monospace"; ctx.fillStyle = th.muted;
+      for (let i = 0; i <= 4; i++) {
+        const yv = ymin + (ymax - ymin) * i / 4, py = sy(yv);
+        ctx.beginPath(); ctx.setLineDash([3,3]); ctx.moveTo(pad.l, py); ctx.lineTo(pad.l+pw, py); ctx.stroke(); ctx.setLineDash([]);
+        ctx.textAlign = "right"; ctx.fillText(opts.yFmt ? opts.yFmt(yv) : yv.toFixed(1), pad.l - 5, py + 4);
+      }
+      for (let i = 0; i <= 4; i++) {
+        const xv = xmin + (xmax - xmin) * i / 4, px = sx(xv);
+        ctx.beginPath(); ctx.setLineDash([3,3]); ctx.moveTo(px, pad.t); ctx.lineTo(px, pad.t+ph); ctx.stroke(); ctx.setLineDash([]);
+        ctx.textAlign = "center"; ctx.fillText(opts.xFmt ? opts.xFmt(xv) : xv.toFixed(0), px, h - 9);
+      }
+      if (opts.vBands) opts.vBands.forEach(vb => { ctx.fillStyle = vb.color; ctx.fillRect(sx(vb.x0), pad.t, sx(vb.x1)-sx(vb.x0), ph); });
+      if (opts.hLines) opts.hLines.forEach(hl => {
+        ctx.save(); ctx.strokeStyle = hl.color; ctx.lineWidth = hl.lw || 1.2; if (hl.dash) ctx.setLineDash(hl.dash);
+        ctx.beginPath(); ctx.moveTo(pad.l, sy(hl.y)); ctx.lineTo(pad.l+pw, sy(hl.y)); ctx.stroke(); ctx.restore();
+      });
+      for (const s of opts.series) {
+        ctx.save(); ctx.strokeStyle = s.color; ctx.lineWidth = s.lw || 2.1; if (s.dash) ctx.setLineDash(s.dash);
+        ctx.beginPath();
+        s.xs.forEach((xv, i) => { const px = sx(xv), py = sy(Math.max(ymin, Math.min(ymax, s.ys[i]))); if (i===0) ctx.moveTo(px,py); else ctx.lineTo(px,py); });
+        ctx.stroke(); ctx.restore();
+      }
+      if (opts.livePt) {
+        const lx = sx(Math.max(xmin, Math.min(xmax, opts.livePt[0]))), ly = sy(Math.max(ymin, Math.min(ymax, opts.livePt[1])));
+        ctx.beginPath(); ctx.arc(lx, ly, 5.2, 0, Math.PI*2); ctx.fillStyle = th.warning; ctx.fill();
+        ctx.strokeStyle = th.fg; ctx.lineWidth = 1.6; ctx.stroke();
+      }
+      if (opts.legend) {
+        let lx = pad.l + 4; ctx.textAlign = "left"; ctx.font = "12px system-ui, sans-serif";
+        for (const lg of opts.legend) {
+          ctx.fillStyle = lg.color; ctx.fillRect(lx, 4, 10, 3);
+          ctx.fillStyle = th.muted; ctx.fillText(lg.text, lx + 14, 10);
+          lx += ctx.measureText(lg.text).width + 22;
+        }
+      }
+    }
+
+    function drawCharts(aero) {
+      const th = getTheme();
+      const baseCfg = CASES[`${state.variant}_base`], optCfg = CASES[`${state.variant}_opt`];
+      if (state.activeTab === "eff") {
+        drawChart("chEffLD", {
+          xlim: [10, 34], ylim: [2, 11.5],
+          series: [
+            { xs: baseCfg.eff_V, ys: baseCfg.eff_LD, color: th.error },
+            { xs: optCfg.eff_V, ys: optCfg.eff_LD, color: th.success }
+          ],
+          livePt: [state.V, aero.LD],
+          legend: [{ color: th.error, text: "基准" }, { color: th.success, text: `优化(峰${optCfg.optGlide.LD})` }]
+        });
+        const whMax = state.variant === "scale" ? 5.6 : 4.2;
+        drawChart("chEffWh", {
+          xlim: [10, 34], ylim: [0.8, whMax],
+          series: [
+            { xs: baseCfg.eff_V, ys: baseCfg.eff_Wh, color: th.error },
+            { xs: optCfg.eff_V, ys: optCfg.eff_Wh, color: th.success }
+          ],
+          livePt: [state.V, aero.Wh_km],
+          legend: [{ color: th.error, text: "基准" }, { color: th.success, text: `最低${optCfg.optRange.Wh}Wh/km` }]
+        });
+        const pwMax = state.variant === "scale" ? 520 : 320;
+        drawChart("chEffPW", {
+          xlim: [10, 34], ylim: [25, pwMax], yFmt: v => v.toFixed(0),
+          series: [
+            { xs: baseCfg.eff_V, ys: baseCfg.eff_PW, color: th.error },
+            { xs: optCfg.eff_V, ys: optCfg.eff_PW, color: th.success }
+          ],
+          livePt: [state.V, aero.P_elec],
+          legend: [{ color: th.error, text: "基准" }, { color: th.success, text: `最低${optCfg.optEndur.W}W` }]
+        });
+      } else if (state.activeTab === "polars") {
+        drawChart("chCL", {
+          xlim: [-4, 18], ylim: [-0.2, 1.35],
+          series: [{ xs: ALPHAS, ys: baseCfg.CL28, color: th.error }, { xs: ALPHAS, ys: optCfg.CL28, color: th.success }],
+          livePt: [state.alpha, aero.CL], hLines: [{ y: 0, color: th.border }],
+          legend: [{ color: th.error, text: "基准" }, { color: th.success, text: "优化" }]
+        });
+        drawChart("chLD", {
+          xlim: [-4, 18], ylim: [-4, 13.5],
+          series: [{ xs: ALPHAS, ys: baseCfg.LD28, color: th.error }, { xs: ALPHAS, ys: optCfg.LD28, color: th.success }],
+          livePt: [state.alpha, aero.LD], hLines: [{ y: 0, color: th.border }],
+          legend: [{ color: th.error, text: "基准" }, { color: th.success, text: "优化" }]
+        });
+        drawChart("chCm", {
+          xlim: [-4, 18], ylim: [-0.55, 0.15],
+          series: [{ xs: ALPHAS, ys: baseCfg.Cm28, color: th.error }, { xs: ALPHAS, ys: optCfg.Cm28, color: th.success }],
+          livePt: [state.alpha, aero.Cm], hLines: [{ y: 0, color: th.fg, dash: [4,3] }],
+          legend: [{ color: th.error, text: "基准" }, { color: th.success, text: "优化" }]
+        });
+      } else if (state.activeTab === "speed") {
+        const ylo = state.variant === "scale" ? 480 : 450, yhi = state.variant === "scale" ? 645 : 545;
+        drawChart("chNP", {
+          xlim: [14, 60], ylim: [ylo, yhi], yFmt: v => v.toFixed(0),
+          series: [{ xs: SPEEDS, ys: optCfg.x_NP, color: th.success }, { xs: SPEEDS, ys: optCfg.x_AC, color: th.primary, dash: [4,3] }],
+          hLines: [{ y: state.cg, color: th.warning, lw: 2, dash: [5,3] }],
+          livePt: [state.V, aero.xNP],
+          legend: [{ color: th.success, text: "NP" }, { color: th.primary, text: "AC" }, { color: th.warning, text: "当前CG" }]
+        });
+        drawChart("chTrim", {
+          xlim: [14, 60], ylim: [-26, 6], yFmt: v => v.toFixed(0) + "°",
+          series: [{ xs: SPEEDS, ys: baseCfg.de_trim, color: th.error }, { xs: SPEEDS, ys: optCfg.de_trim, color: th.success }],
+          hLines: [{ y: 0, color: th.fg, dash: [3,3] }], livePt: [state.V, Math.max(-25, Math.min(5, state.de))],
+          legend: [{ color: th.error, text: "基准配平" }, { color: th.success, text: "优化配平" }]
+        });
+        drawChart("chG", {
+          xlim: [14, 60], ylim: [0, 12], yFmt: v => v.toFixed(0) + "G",
+          series: [
+            { xs: SPEEDS, ys: optCfg.n_inst, color: th.primary, dash: [4,3] },
+            { xs: SPEEDS, ys: baseCfg.n_sust, color: th.error },
+            { xs: SPEEDS, ys: optCfg.n_sust, color: th.success }
+          ],
+          livePt: [state.V, Math.max(0, Math.min(12, aero.gLoad))],
+          legend: [{ color: th.primary, text: "瞬时G" }, { color: th.error, text: "基准G" }, { color: th.success, text: "优化G" }]
+        });
+      } else if (state.activeTab === "span") {
+        const bA = evalLive(`${state.variant}_base`), oA = evalLive(`${state.variant}_opt`);
+        const ys = oA.strips.map(s => s.yf * 100);
+        drawChart("chStall", {
+          xlim: [0, 100], ylim: [0, 1.35], xFmt: v => v.toFixed(0) + "%",
+          vBands: [{ x0: 51, x1: 95, color: "rgba(59,130,246,0.10)" }],
+          hLines: [{ y: 1.0, color: th.error, lw: 1.6, dash: [5,3] }],
+          series: [
+            { xs: ys, ys: bA.strips.map(s => s.ratio), color: th.error },
+            { xs: ys, ys: oA.strips.map(s => s.ratio), color: th.success }
+          ],
+          livePt: [aero.peakYf * 100, aero.maxRatio],
+          legend: [{ color: th.error, text: "基准" }, { color: th.success, text: "优化" }, { color: th.primary, text: "蓝=副翼" }]
+        });
+      }
+    }
+
+    // =========================================================================
+    // 4. UI Updates & Controls
+    // =========================================================================
+    function syncSliders() {
+      const cfg = CASES[getKey()];
+      const slCG = document.getElementById("slCG");
+      slCG.min = cfg.cgRange[0]; slCG.max = cfg.cgRange[1];
+      document.getElementById("slV").value = state.V;
+      document.getElementById("slAlpha").value = state.alpha;
+      slCG.value = state.cg;
+      document.getElementById("slDe").value = state.de;
+      document.getElementById("slDf").value = state.df;
+      document.getElementById("slDa").value = state.da;
+    }
+
+    function updateAll() {
+      const aero = evalLive();
+      const cfg = aero.cfg;
+
+      // Toggle buttons
+      const setBtn = (id, on, clsOn) => {
+        document.getElementById(id).className = on
+          ? `px-3 py-1.5 text-xs font-semibold rounded-md text-white ${clsOn}`
+          : "px-3 py-1.5 text-xs font-semibold rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)]";
+      };
+      setBtn("btnStretch", state.variant === "stretch", "bg-[var(--primary)]");
+      setBtn("btnScale", state.variant === "scale", "bg-[var(--primary)]");
+      setBtn("btnBase", !state.opt, "bg-[var(--error)]");
+      setBtn("btnOpt", state.opt, "bg-[var(--success)]");
+
+      const badge = document.getElementById("badgeInfo");
+      badge.textContent = `${cfg.label} · AR ${cfg.AR} · ${cfg.edf} 涵道`;
+      badge.style.color = state.opt ? "var(--success)" : "var(--error)";
+      badge.style.borderColor = state.opt ? "var(--success)" : "var(--error)";
+      document.getElementById("geomTag").textContent = `AUW ${cfg.auw.toFixed(2)}kg · VH ${cfg.VH}`;
+      document.getElementById("lblTD").textContent = `${cfg.edf} 满推 / 当前阻力`;
+
+      const cgH = document.getElementById("cgHints");
+      cgH.innerHTML = state.variant === "stretch"
+        ? `<span>461 (原1m)</span><span class="font-semibold text-[var(--success)]">505 (黄金CG)</span><span>529 (NP)</span>`
+        : `<span>497 (原比例)</span><span class="font-semibold text-[var(--success)]">596 (黄金CG)</span><span>627 (NP)</span>`;
+
+      document.getElementById("valV").textContent = `${state.V.toFixed(1)} m/s (${(state.V*3.6).toFixed(0)} km/h)`;
+      document.getElementById("valAlpha").textContent = `${state.alpha.toFixed(1)}°`;
+      document.getElementById("valCG").textContent = `${state.cg} mm`;
+      document.getElementById("valDe").textContent = `${state.de > 0 ? "+" : ""}${state.de.toFixed(1)}°`;
+      document.getElementById("valDf").textContent = `${state.df}°`;
+      document.getElementById("valDa").textContent = `${state.da > 0 ? "+" : ""}${state.da}°`;
+
+      // KPIs
+      document.getElementById("kpiCL").textContent = aero.CL.toFixed(2);
+      document.getElementById("kpiLD").textContent = `L/D ${aero.LD.toFixed(2)}`;
+      document.getElementById("kpiWh").textContent = `${aero.Wh_km.toFixed(2)} Wh/km`;
+      document.getElementById("kpiPW").textContent = `${aero.P_elec.toFixed(0)} W`;
+      document.getElementById("kpiNP").textContent = `${aero.xNP.toFixed(0)} mm`;
+      document.getElementById("kpiAC").textContent = `AC ${aero.xAC.toFixed(0)}`;
+      document.getElementById("kpiSM").textContent = `${aero.SM.toFixed(1)}%`;
+      const smT = document.getElementById("kpiSMTag");
+      if (aero.SM < 2) { smT.textContent = "尾重失稳!"; smT.style.color = "var(--error)"; }
+      else if (aero.SM <= 16) { smT.textContent = "黄金区"; smT.style.color = "var(--success)"; }
+      else { smT.textContent = "过头重"; smT.style.color = "var(--error)"; }
+      document.getElementById("kpiG").textContent = `${aero.gLoad.toFixed(2)} G`;
+      document.getElementById("kpiRoll").textContent = `${Math.abs(aero.rollRate).toFixed(0)}°/s`;
+
+      const stEl = document.getElementById("kpiStall");
+      document.getElementById("kpiStallPos").textContent = `峰 ${(aero.peakYf*100).toFixed(0)}%`;
+      if (aero.maxRatio >= 0.98) {
+        stEl.textContent = aero.peakYf > 0.65 ? "翼尖失速!" : "翼中失速";
+        stEl.style.color = aero.peakYf > 0.65 ? "var(--error)" : "var(--warning)";
+      } else if (aero.maxRatio >= 0.85) {
+        stEl.textContent = "临界预警"; stEl.style.color = "var(--warning)";
+      } else {
+        stEl.textContent = "流态健康"; stEl.style.color = "var(--success)";
+      }
+
+      document.getElementById("valTD").textContent = `${aero.thrustN.toFixed(1)} N / ${aero.dragN.toFixed(2)} N`;
+      const pct = Math.min(100, (aero.dragN / Math.max(aero.thrustN, 0.5)) * 100);
+      const bar = document.getElementById("barTD");
+      bar.style.width = `${pct.toFixed(0)}%`;
+      bar.style.background = aero.dragN > aero.thrustN ? "var(--error)" : (pct > 75 ? "var(--warning)" : "var(--success)");
+
+      document.getElementById("sweetSummary").innerHTML =
+        `<b>当前构型最佳效率速查：</b><br/>` +
+        `• 最远航程：<b>${cfg.optRange.V} m/s · α=${cfg.optRange.a}°</b>（${cfg.optRange.Wh} Wh/km）<br/>` +
+        `• 最佳滑翔：<b>${cfg.optGlide.V} m/s · α=${cfg.optGlide.a}°</b>（L/D ${cfg.optGlide.LD}）<br/>` +
+        `• 最长留空：<b>${cfg.optEndur.V} m/s · α=${cfg.optEndur.a}°</b>（${cfg.optEndur.W} W）`;
+
+      const banner = document.getElementById("alertBanner");
+      if (aero.maxRatio >= 0.98 && aero.peakYf > 0.65) {
+        banner.className = "pointer-events-none absolute right-3 top-3 max-w-xs rounded-lg px-3 py-2 text-xs font-semibold border bg-[var(--card)]/95 text-[var(--error)] border-[var(--error)]";
+        banner.textContent = `⚠ 翼尖先失速 (峰 ${(aero.peakYf*100).toFixed(0)}% 副翼段)！切换「气动优化版」可内移至 50%–54% 翼中段。`;
+      } else if (Math.abs(aero.de_req) > 19) {
+        banner.className = "pointer-events-none absolute right-3 top-3 max-w-xs rounded-lg px-3 py-2 text-xs font-semibold border bg-[var(--card)]/95 text-[var(--error)] border-[var(--error)]";
+        banner.textContent = `⚠ 过头重！配平需 ${aero.de_req.toFixed(1)}° 升降舵，请后移 CG 至黄金区。`;
+      } else {
+        banner.className = "hidden";
+      }
+
+      draw3D(aero);
+      drawCharts(aero);
+    }
+
+    function applyPreset(p) {
+      const cfg = CASES[getKey()];
+      if (p === "best_range") { state.V = cfg.optRange.V; state.alpha = cfg.optRange.a; state.df = 0; state.da = 0; }
+      else if (p === "best_glide") { state.V = cfg.optGlide.V; state.alpha = cfg.optGlide.a; state.df = 0; state.da = 0; }
+      else if (p === "max_endur") { state.V = cfg.optEndur.V; state.alpha = cfg.optEndur.a; state.df = 0; state.da = 0; }
+      else if (p === "stall") { state.V = 18; state.alpha = 12.2; state.df = 0; state.da = 0; state.camYaw = -0.35; state.camPitch = 0.72; }
+      else if (p === "sprint") { state.V = state.variant === "scale" ? 44 : 38; state.alpha = 1.0; state.df = 0; state.da = 10; }
+      const tmp = evalLive();
+      state.de = Math.max(-25, Math.min(25, Math.round(tmp.de_req * 2) / 2));
+      syncSliders(); updateAll();
+    }
+
+    function switchConfig(v, o) {
+      state.variant = v; state.opt = o;
+      state.cg = CASES[getKey()].defaultCG;
+      applyPreset("best_range");
+    }
+
+    document.getElementById("btnStretch").addEventListener("click", () => switchConfig("stretch", state.opt));
+    document.getElementById("btnScale").addEventListener("click", () => switchConfig("scale", state.opt));
+    document.getElementById("btnBase").addEventListener("click", () => switchConfig(state.variant, false));
+    document.getElementById("btnOpt").addEventListener("click", () => switchConfig(state.variant, true));
+    document.getElementById("btnAutoTrim").addEventListener("click", () => {
+      const tmp = evalLive(); state.de = Math.max(-25, Math.min(25, Math.round(tmp.de_req * 2) / 2));
+      syncSliders(); updateAll();
+    });
+
+    [["slV","V"],["slAlpha","alpha"],["slCG","cg"],["slDe","de"],["slDf","df"],["slDa","da"]].forEach(([id, k]) => {
+      document.getElementById(id).addEventListener("input", e => { state[k] = parseFloat(e.target.value); updateAll(); });
+    });
+    document.getElementById("chkFlow").addEventListener("change", e => { state.showFlow = e.target.checked; updateAll(); });
+    document.getElementById("chkMarkers").addEventListener("change", e => { state.showMarkers = e.target.checked; updateAll(); });
+    document.querySelectorAll(".preset-btn").forEach(b => b.addEventListener("click", () => applyPreset(b.dataset.preset)));
+    document.querySelectorAll(".cam-btn").forEach(b => b.addEventListener("click", () => {
+      const c = b.dataset.cam;
+      if (c === "iso") { state.camYaw = -0.60; state.camPitch = 0.36; state.camZoom = 0.96; }
+      else if (c === "top") { state.camYaw = 0; state.camPitch = 1.48; state.camZoom = 0.92; }
+      else if (c === "side") { state.camYaw = 0; state.camPitch = 0.02; state.camZoom = 1.08; }
+      else if (c === "front") { state.camYaw = -1.56; state.camPitch = 0.14; state.camZoom = 1.02; }
+      updateAll();
+    }));
+
+    function setTab(t) {
+      state.activeTab = t;
+      document.querySelectorAll(".tab-btn").forEach(b => {
+        const on = b.dataset.tab === t;
+        b.style.borderColor = on ? "var(--primary)" : "transparent";
+        b.style.color = on ? "var(--foreground)" : "var(--muted-foreground)";
+      });
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("hidden", p.id !== `tab-${t}`));
+      updateAll();
+    }
+    document.querySelectorAll(".tab-btn").forEach(b => b.addEventListener("click", () => setTab(b.dataset.tab)));
+
+    let drag = false, lx = 0, ly = 0;
+    c3d.addEventListener("pointerdown", e => { drag = true; lx = e.clientX; ly = e.clientY; c3d.setPointerCapture(e.pointerId); });
+    c3d.addEventListener("pointermove", e => {
+      if (!drag) return;
+      state.camYaw += (e.clientX - lx) * 0.009;
+      state.camPitch = Math.max(-1.45, Math.min(1.52, state.camPitch + (e.clientY - ly) * 0.009));
+      lx = e.clientX; ly = e.clientY;
+    });
+    c3d.addEventListener("pointerup", () => { drag = false; });
+    c3d.addEventListener("wheel", e => {
+      e.preventDefault(); state.camZoom = Math.max(0.6, Math.min(1.7, state.camZoom * (e.deltaY > 0 ? 0.94 : 1.06)));
+    }, { passive: false });
+
+    let lastTs = 0;
+    function tick(ts) {
+      state.animT += Math.min(0.05, (ts - lastTs) / 1000 || 0.016) * 0.65;
+      lastTs = ts;
+      draw3D(evalLive());
+      requestAnimationFrame(tick);
+    }
+
+    window.addEventListener("resize", () => updateAll());
+    window.addEventListener("themechange", () => updateAll());
+    setTab("eff");
+    switchConfig("stretch", true);
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>

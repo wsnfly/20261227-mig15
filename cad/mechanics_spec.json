@@ -1,0 +1,115 @@
+{
+  "Top_Hatch_And_Bay": {
+    "hatch_opening_x_mm": [
+      128.0,
+      485.0
+    ],
+    "hatch_opening_length_mm": 357.0,
+    "hatch_opening_width_mm": 88.0,
+    "hatch_parting_z_mm": 51.0,
+    "internal_bay_floor_z_mm": 14.0,
+    "internal_bay_size_mm": "338 (L) x 76 (W) x 60..98 (H under canopy)",
+    "battery_zone_x_mm": [
+      140.0,
+      320.0
+    ],
+    "fc_deck_center_x_mm": 390.0,
+    "fc_mount_patterns_mm": [
+      "30.5x30.5 (M3)",
+      "20x20 (M2)"
+    ],
+    "latch_system": "Front 18mm Locking Tongue + 4 Pairs \u00d88x3mm Neodymium Magnets"
+  },
+  "Aileron_Right": {
+    "servo_type": "9g Standard (23.0x12.2x22.5 mm)",
+    "hinge_type": "\u00d83.0 mm Carbon Tube Concentric Knuckle Hinge",
+    "servo_center_mm": [
+      597.5,
+      378.3,
+      -21.7
+    ],
+    "hinge_pivot_mm": [
+      625.2,
+      345.0,
+      -13.6
+    ],
+    "horn_front_aft_of_pivot_mm": 7.7,
+    "horn_hole_aft_of_pivot_mm": 10.5,
+    "pushrod_length_mm": 56.7,
+    "wing_chord_pct": 45.9,
+    "max_clear_deflection_deg": "\u00b140\u00b0"
+  },
+  "Flap_Right": {
+    "servo_type": "9g Standard (23.0x12.2x22.5 mm)",
+    "hinge_type": "\u00d83.0 mm Carbon Tube Concentric Knuckle Hinge",
+    "servo_center_mm": [
+      489.0,
+      190.3,
+      -17.1
+    ],
+    "hinge_pivot_mm": [
+      518.4,
+      156.0,
+      -7.4
+    ],
+    "horn_front_aft_of_pivot_mm": 7.7,
+    "horn_hole_aft_of_pivot_mm": 10.5,
+    "pushrod_length_mm": 58.7,
+    "wing_chord_pct": 51.6,
+    "max_clear_deflection_deg": "\u00b140\u00b0"
+  },
+  "Rudder": {
+    "servo_type": "9g Standard (23.0x12.2x22.5 mm)",
+    "hinge_type": "\u00d83.0 mm Carbon Tube Concentric Knuckle Hinge",
+    "servo_center_mm": [
+      793.0,
+      -9.3,
+      88.7
+    ],
+    "hinge_pivot_mm": [
+      832.5,
+      0.0,
+      76.0
+    ],
+    "horn_front_aft_of_pivot_mm": 7.7,
+    "horn_hole_aft_of_pivot_mm": 10.5,
+    "pushrod_length_mm": 54.5,
+    "max_clear_deflection_deg": "\u00b140\u00b0"
+  },
+  "Elevator_Right": {
+    "servo_type": "9g Standard (23.0x12.2x22.5 mm)",
+    "hinge_type": "\u00d83.0 mm Carbon Tube Concentric Knuckle Hinge",
+    "servo_center_mm": [
+      798.0,
+      9.2,
+      126.0
+    ],
+    "hinge_pivot_mm": [
+      888.2,
+      48.0,
+      174.0
+    ],
+    "horn_front_aft_of_pivot_mm": 6.7,
+    "horn_hole_aft_of_pivot_mm": 9.5,
+    "pushrod_length_mm": 105.3,
+    "max_clear_deflection_deg": "\u00b140\u00b0"
+  },
+  "Elevator_Left": {
+    "servo_type": "9g Standard (23.0x12.2x22.5 mm)",
+    "hinge_type": "\u00d83.0 mm Carbon Tube Concentric Knuckle Hinge",
+    "servo_center_mm": [
+      814.0,
+      -8.3,
+      154.0
+    ],
+    "hinge_pivot_mm": [
+      888.2,
+      -48.0,
+      174.0
+    ],
+    "horn_front_aft_of_pivot_mm": 6.7,
+    "horn_hole_aft_of_pivot_mm": 9.5,
+    "pushrod_length_mm": 96.9,
+    "max_clear_deflection_deg": "\u00b140\u00b0"
+  }
+}

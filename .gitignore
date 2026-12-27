@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+*.stl
+renders*/
+meshes/
+.DS_Store
+*.tmp
